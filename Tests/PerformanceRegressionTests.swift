@@ -11,6 +11,7 @@ struct PerformanceRegressionTests {
         UserDefaults.standard.removePersistentDomain(forName: "dev.usagebar.performance-tests")
         defer { UserDefaults.standard.removePersistentDomain(forName: "dev.usagebar.performance-tests") }
         testRefreshPolicy()
+        testProviderOrder()
         testRetryAfter()
         testTimerLifetime()
         try await testViewModel()
@@ -62,6 +63,23 @@ struct PerformanceRegressionTests {
         check(state.retryAt == now.addingTimeInterval(1800), "Unbounded local backoff")
         state.succeeded(at: now)
         check(state.retryAt == nil && state.consecutiveFailures == 0, "Success did not clear failures")
+    }
+
+    static func testProviderOrder() {
+        check(DisplayProvider.normalizedOrder(from: "") == DisplayProvider.displayOrder, "Empty order did not fall back to default")
+        check(
+            DisplayProvider.normalizedOrder(from: "deepseek,claude,unknown,claude") ==
+                [.deepseek, .claude, .codex, .cursor, .kimi, .zai, .qwen],
+            "Normalized order did not deduplicate, ignore unknown values, and append missing providers"
+        )
+        let merged = DisplayProvider.merging(
+            visibleOrder: [.deepseek, .claude, .zai, .codex, .cursor],
+            into: DisplayProvider.displayOrder
+        )
+        check(
+            merged == [.deepseek, .claude, .zai, .kimi, .codex, .cursor, .qwen],
+            "Merging visible reorder disturbed hidden providers: \(merged)"
+        )
     }
 
     static func testRetryAfter() {

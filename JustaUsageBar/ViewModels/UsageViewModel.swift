@@ -89,6 +89,8 @@ final class UsageViewModel: ObservableObject {
     /// Tools the user disconnected. A CLI's own sign-in stays where it is;
     /// Usagebar just leaves it alone until the tool is connected again.
     @AppStorage("disconnectedProviders") private var disconnectedProvidersValue = ""
+    /// User-chosen order for the panel cards, menu bar rotation, and menus.
+    @AppStorage("providerOrder") private var providerOrderValue = ""
 
     // Launch at login using SMAppService (macOS 13+)
     var launchAtStartup: Bool {
@@ -775,6 +777,20 @@ final class UsageViewModel: ObservableObject {
     var disconnectedProviders: Set<DisplayProvider> {
         get { Set(disconnectedProvidersValue.split(separator: ",").compactMap { DisplayProvider(rawValue: String($0)) }) }
         set { disconnectedProvidersValue = newValue.map(\.rawValue).sorted().joined(separator: ",") }
+    }
+
+    var providerOrder: [DisplayProvider] {
+        get { DisplayProvider.normalizedOrder(from: providerOrderValue) }
+        set {
+            let normalized = DisplayProvider.normalizedOrder(from: newValue)
+            let encoded = normalized == DisplayProvider.displayOrder ? "" : normalized.map(\.rawValue).joined(separator: ",")
+            guard encoded != providerOrderValue else { return }
+            providerOrderValue = encoded
+        }
+    }
+
+    func reorderVisibleProviders(_ visibleOrder: [DisplayProvider]) {
+        providerOrder = DisplayProvider.merging(visibleOrder: visibleOrder, into: providerOrder)
     }
 
     /// Stops using a tool and forgets anything Usagebar saved for it.

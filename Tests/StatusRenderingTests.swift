@@ -562,6 +562,22 @@ extension AppDelegate {
         viewModel.codexError = nil
         updatePanel()
         precondition(panelModel.offlineNotice == nil, "The offline notice outlived the outage")
+
+        // Reordering panel cards updates card order, menu-bar rotation order, and preserves hidden providers.
+        precondition(panelModel.cards.map(\.provider) == [.claude, .codex, .deepseek], "Unexpected default panel card order")
+        panelModel.reorderingOrder = [.deepseek, .claude, .codex]
+        updatePanel()
+        precondition(panelModel.cards.map(\.provider) == [.deepseek, .claude, .codex], "Live drag order was overwritten by panel refresh")
+        panelModel.reorderingOrder = nil
+        panelModel.onReorder([.deepseek, .codex, .claude])
+        precondition(panelModel.cards.map(\.provider) == [.deepseek, .codex, .claude], "Reordered panel cards did not persist")
+        precondition(displayableProviders() == [.deepseek, .codex, .claude], "Rotation order did not follow reordered providers")
+        precondition(providerAfter(.deepseek) == .codex && providerAfter(.codex) == .claude, "Cycling skipped custom order")
+        precondition(viewModel.providerOrder == [.deepseek, .codex, .cursor, .kimi, .zai, .claude, .qwen],
+                     "Hidden providers shifted during visible reorder: \(viewModel.providerOrder)")
+        // Reset back to default order for subsequent assertions.
+        viewModel.providerOrder = DisplayProvider.displayOrder
+        updatePanel()
         isPanelOpen = false
 
         // Either click opens the panel and leaves the bar on its provider.

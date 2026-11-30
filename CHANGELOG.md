@@ -1,5 +1,9 @@
 # Changelog
 
+## [1.16.0](https://github.com/betoxf/Usagebar/releases/tag/v1.16.0) — 2026-11-30
+
+- Reorder providers directly in the panel. Grab and drag any provider card up or down (or hold briefly to lift it) to arrange your tools in the order you want. Your custom order is saved across launches and applies to the panel cards, menu-bar rotation, and the **Display** and **Last Updates** menus, while keeping hidden or disconnected providers in their existing spots.
+
 ## [1.15.1](https://github.com/betoxf/Usagebar/releases/tag/v1.15.1) — 2026-11-26
 
 - Keep Claude Code and Codex readings current without opening the panel. Usagebar now asks Claude Code to renew its sign-in a few minutes before the access token expires, and asks either tool as soon as a refresh finds the token expired, so the card no longer says it's waiting for a renewal until you click. The waiting note appears only when a renewal fails, and Usagebar backs off, up to half an hour, while it keeps failing.

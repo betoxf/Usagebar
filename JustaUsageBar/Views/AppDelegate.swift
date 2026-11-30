@@ -24,7 +24,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     private let panelModel = UsagePanelModel()
     private lazy var panel: UsagePanel = {
         let panel = UsagePanel(rootView: UsagePanelView(model: panelModel))
-        panel.onClose = { [weak self] in self?.isPanelOpen = false }
+        panel.onClose = { [weak self] in
+            self?.panelModel.cancelReordering()
+            self?.isPanelOpen = false
+        }
         return panel
     }()
     /// While the panel is open every provider refreshes at the on-screen rate.
@@ -466,7 +469,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             menu.addItem(refreshItem)
 
             let updatesMenu = NSMenu()
-            for provider in DisplayProvider.displayOrder where viewModel.refreshTargets.contains(provider) {
+            for provider in viewModel.providerOrder where viewModel.refreshTargets.contains(provider) {
                 let title: String = switch provider {
                 case .claude: "Claude"
                 case .codex: "Codex"
@@ -507,53 +510,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             if authedProviderCount > 0 {
                 displayMenu.addItem(NSMenuItem.separator())
 
-                if hasClaude {
-                    let claudeToggle = NSMenuItem(title: "Show Claude", action: #selector(toggleShowClaude), keyEquivalent: "")
-                    claudeToggle.target = self
-                    claudeToggle.state = viewModel.showClaude ? .on : .off
-                    displayMenu.addItem(claudeToggle)
-                }
-
-                if hasCodex {
-                    let codexToggle = NSMenuItem(title: "Show Codex", action: #selector(toggleShowCodex), keyEquivalent: "")
-                    codexToggle.target = self
-                    codexToggle.state = viewModel.showCodex ? .on : .off
-                    displayMenu.addItem(codexToggle)
-                }
-
-                if hasCursor {
-                    let cursorToggle = NSMenuItem(title: "Show Cursor", action: #selector(toggleShowCursor), keyEquivalent: "")
-                    cursorToggle.target = self
-                    cursorToggle.state = viewModel.showCursor ? .on : .off
-                    displayMenu.addItem(cursorToggle)
-                }
-
-                if hasKimi {
-                    let kimiToggle = NSMenuItem(title: "Show Kimi Code", action: #selector(toggleShowKimi), keyEquivalent: "")
-                    kimiToggle.target = self
-                    kimiToggle.state = viewModel.showKimi ? .on : .off
-                    displayMenu.addItem(kimiToggle)
-                }
-
-                if hasZai {
-                    let zaiToggle = NSMenuItem(title: "Show z.ai", action: #selector(toggleShowZai), keyEquivalent: "")
-                    zaiToggle.target = self
-                    zaiToggle.state = viewModel.showZai ? .on : .off
-                    displayMenu.addItem(zaiToggle)
-                }
-
-                if hasDeepSeek {
-                    let deepseekToggle = NSMenuItem(title: "Show DeepSeek", action: #selector(toggleShowDeepSeek), keyEquivalent: "")
-                    deepseekToggle.target = self
-                    deepseekToggle.state = viewModel.showDeepSeek ? .on : .off
-                    displayMenu.addItem(deepseekToggle)
-                }
-
-                if hasQwen {
-                    let qwenToggle = NSMenuItem(title: "Show Qwen", action: #selector(toggleShowQwen), keyEquivalent: "")
-                    qwenToggle.target = self
-                    qwenToggle.state = viewModel.showQwen ? .on : .off
-                    displayMenu.addItem(qwenToggle)
+                for provider in viewModel.providerOrder where hasCredentials(for: provider) {
+                    let (title, action): (String, Selector) = switch provider {
+                    case .claude: ("Show Claude", #selector(toggleShowClaude))
+                    case .codex: ("Show Codex", #selector(toggleShowCodex))
+                    case .cursor: ("Show Cursor", #selector(toggleShowCursor))
+                    case .kimi: ("Show Kimi Code", #selector(toggleShowKimi))
+                    case .zai: ("Show z.ai", #selector(toggleShowZai))
+                    case .deepseek: ("Show DeepSeek", #selector(toggleShowDeepSeek))
+                    case .qwen: ("Show Qwen", #selector(toggleShowQwen))
+                    }
+                    let toggle = NSMenuItem(title: title, action: action, keyEquivalent: "")
+                    toggle.target = self
+                    toggle.state = isProviderEnabled(provider) ? .on : .off
+                    displayMenu.addItem(toggle)
                 }
 
                 // Follow-active-app + switch-interval apply once 2+ providers show.
@@ -736,9 +706,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     private func panelCards() -> [UsagePanelCard] {
-        var cards: [UsagePanelCard] = []
+        let order = panelModel.reorderingOrder.map {
+            DisplayProvider.merging(visibleOrder: $0, into: viewModel.providerOrder)
+        } ?? viewModel.providerOrder
+        let cards = order.compactMap { panelCard(for: $0) }
 
-        if viewModel.showClaude {
+        // One notice above the cards says the Mac is offline, so the cards
+        // don't each repeat it.
+        return cards.map { card in
+            guard isOffline(card.provider) else { return card }
+            var card = card
+            card.message = nil
+            card.note = nil
+            card.actionTitle = nil
+            card.actionDetail = nil
+            return card
+        }
+    }
+
+    private func panelCard(for provider: DisplayProvider) -> UsagePanelCard? {
+        switch provider {
+        case .claude:
+            guard viewModel.showClaude else { return nil }
             let source: String = switch viewModel.claudeAuthSource {
             case .oauth: "via OAuth"
             case .webSession: "via Browser"
@@ -757,32 +746,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 }
                 let error = viewModel.claudeError
                 if viewModel.renewalPending.contains(.claude) {
-                    cards.append(UsagePanelCard(
+                    return UsagePanelCard(
                         provider: .claude, detail: detail, rows: rows,
                         message: "Waiting for Claude Code to renew its sign-in",
                         note: "Claude Code couldn't renew it just now. Usagebar keeps asking, and tries again when you open this panel or click Refresh. Showing the last reading."
-                    ))
+                    )
                 } else if viewModel.needsSignIn.contains(.claude) {
                     let isBrowser = viewModel.claudeAuthSource == .webSession
-                    cards.append(signInCard(
+                    return signInCard(
                         .claude, detail: detail, rows: rows, tool: isBrowser ? "Claude" : "Claude Code",
                         command: isBrowser ? nil : "claude auth login"
-                    ))
+                    )
                 } else {
-                    cards.append(UsagePanelCard(
+                    return UsagePanelCard(
                         provider: .claude, detail: detail, rows: rows, message: error,
                         actionTitle: error != nil && shouldPromptClaudeAuthentication ? "How to authenticate Claude" : nil
-                    ))
+                    )
                 }
             } else {
-                cards.append(UsagePanelCard(
+                return UsagePanelCard(
                     provider: .claude, detail: detail, rows: [],
                     message: "Not connected", actionTitle: "Connect Claude"
-                ))
+                )
             }
-        }
 
-        if viewModel.showCodex {
+        case .codex:
+            guard viewModel.showCodex else { return nil }
             let codex = viewModel.codexUsageData
             let detail = codex.planName
             if viewModel.hasCodexCredentials {
@@ -796,48 +785,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 }
                 let error = viewModel.codexError
                 if viewModel.renewalPending.contains(.codex) {
-                    cards.append(UsagePanelCard(
+                    return UsagePanelCard(
                         provider: .codex, detail: detail, rows: rows,
                         message: "Waiting for Codex to renew its sign-in",
                         note: "Codex couldn't renew it just now. Usagebar keeps asking, and tries again when you open this panel or click Refresh. Showing the last reading."
-                    ))
+                    )
                 } else if viewModel.needsSignIn.contains(.codex) {
-                    cards.append(signInCard(.codex, detail: detail, rows: rows, tool: "Codex", command: "codex login"))
+                    return signInCard(.codex, detail: detail, rows: rows, tool: "Codex", command: "codex login")
                 } else {
-                    cards.append(UsagePanelCard(
+                    return UsagePanelCard(
                         provider: .codex, detail: detail, rows: rows, message: error,
                         actionTitle: error != nil && shouldPromptCodexAuthentication ? "How to authenticate Codex" : nil
-                    ))
+                    )
                 }
             } else {
-                cards.append(UsagePanelCard(
+                return UsagePanelCard(
                     provider: .codex, detail: detail, rows: [],
                     message: "Not connected", actionTitle: "Connect Codex"
-                ))
+                )
             }
-        }
 
-        if viewModel.hasCursorCredentials && viewModel.showCursor {
+        case .cursor:
+            guard viewModel.hasCursorCredentials && viewModel.showCursor else { return nil }
             let cursor = viewModel.cursorUsageData
             let detail = cursor.planName != "unknown" ? displayPlanName(cursor.planName) : ""
             let rows = [UsagePanelRow(label: cursor.windowLabel, percent: cursor.usedPercent, resetText: cursor.timeUntilReset)]
             if viewModel.renewalPending.contains(.cursor) {
-                cards.append(UsagePanelCard(
+                return UsagePanelCard(
                     provider: .cursor, detail: detail, rows: rows,
                     message: "Waiting for Cursor to renew its sign-in",
                     note: "It renews on its own the next time you open Cursor or Cursor Agent. Showing the last reading."
-                ))
+                )
             } else if viewModel.needsSignIn.contains(.cursor) {
-                cards.append(signInCard(.cursor, detail: detail, rows: rows, tool: "Cursor", command: "cursor-agent login"))
+                return signInCard(.cursor, detail: detail, rows: rows, tool: "Cursor", command: "cursor-agent login")
             } else {
-                cards.append(UsagePanelCard(
+                return UsagePanelCard(
                     provider: .cursor, detail: detail, rows: rows,
                     message: viewModel.cursorError ?? (cursor.weeklyIsStale ? "Couldn't refresh weekly usage" : nil)
-                ))
+                )
             }
-        }
 
-        if viewModel.hasKimiCredentials && viewModel.showKimi {
+        case .kimi:
+            guard viewModel.hasKimiCredentials && viewModel.showKimi else { return nil }
             let kimi = viewModel.kimiUsageData
             var rows: [UsagePanelRow] = []
             if let fiveHour = kimi.fiveHourUsedPercent {
@@ -847,28 +836,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             let error = viewModel.kimiError
             let detail = viewModel.kimiAuthSource.displayName
             if viewModel.needsSignIn.contains(.kimi) {
-                cards.append(signInCard(.kimi, detail: detail, rows: rows, tool: "Kimi Code", command: "kimi login"))
+                return signInCard(.kimi, detail: detail, rows: rows, tool: "Kimi Code", command: "kimi login")
             } else {
-                cards.append(UsagePanelCard(
+                return UsagePanelCard(
                     provider: .kimi, detail: detail, rows: rows,
                     message: error, actionTitle: error != nil ? "Kimi Code Setup…" : nil
-                ))
+                )
             }
-        }
 
-        if viewModel.hasZaiCredentials && viewModel.showZai {
+        case .zai:
+            guard viewModel.hasZaiCredentials && viewModel.showZai else { return nil }
             let zai = viewModel.zaiUsageData
             let error = viewModel.zaiError
-            cards.append(UsagePanelCard(
+            return UsagePanelCard(
                 provider: .zai,
                 detail: zai.planName != "unknown" ? displayPlanName(zai.planName) : "",
                 rows: [UsagePanelRow(label: zai.windowLabel, percent: zai.usedPercent, resetText: zai.timeUntilReset)],
                 message: error,
                 actionTitle: error != nil ? "z.ai Setup…" : nil
-            ))
-        }
+            )
 
-        if viewModel.hasDeepSeekCredentials && viewModel.showDeepSeek {
+        case .deepseek:
+            guard viewModel.hasDeepSeekCredentials && viewModel.showDeepSeek else { return nil }
             let deepseek = viewModel.deepseekUsageData
             var rows = deepseek.shownBalances.map {
                 UsagePanelRow(label: "Left", amount: $0.totalText, resetText: $0.granted > 0 ? "\($0.grantedText) granted" : "")
@@ -877,14 +866,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 rows = [UsagePanelRow(label: "Left", amount: deepseek.balanceText, resetText: "")]
             }
             let error = viewModel.deepseekError
-            cards.append(UsagePanelCard(
+            return UsagePanelCard(
                 provider: .deepseek, detail: "Credits", rows: rows,
                 message: error ?? (deepseek.isAvailable ? nil : "Balance too low for API calls"),
                 actionTitle: error != nil ? "DeepSeek Setup…" : nil
-            ))
-        }
+            )
 
-        if viewModel.hasQwenCredentials && viewModel.showQwen {
+        case .qwen:
+            guard viewModel.hasQwenCredentials && viewModel.showQwen else { return nil }
             let qwen = viewModel.qwenUsageData
             var rows: [UsagePanelRow] = []
             if let fiveHour = qwen.fiveHourUsedPercent {
@@ -900,22 +889,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 rows.append(UsagePanelRow(label: "7d", percent: 0, resetText: "--"))
             }
             let error = viewModel.qwenError
-            cards.append(UsagePanelCard(
+            return UsagePanelCard(
                 provider: .qwen, detail: qwen.planName ?? "Token Plan", rows: rows,
                 message: error, actionTitle: error != nil ? "Sign In to QwenCloud…" : nil
-            ))
-        }
-
-        // One notice above the cards says the Mac is offline, so the cards
-        // don't each repeat it.
-        return cards.map { card in
-            guard isOffline(card.provider) else { return card }
-            var card = card
-            card.message = nil
-            card.note = nil
-            card.actionTitle = nil
-            card.actionDetail = nil
-            return card
+            )
         }
     }
 
@@ -929,6 +906,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             self.restartProviderAnimation()
             self.updateStatusImage()
             self.updatePanel()
+        }
+        panelModel.onReorder = { [weak self] visibleOrder in
+            guard let self else { return }
+            self.viewModel.reorderVisibleProviders(visibleOrder)
+            self.restartProviderAnimation()
+            self.rebuildMenu()
         }
         panelModel.onAction = { [weak self] provider in
             guard let self else { return }
@@ -1906,7 +1889,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
 
     /// Every provider that is authenticated and toggled on, in display order.
     private func enabledProvidersWithCredentials() -> [DisplayProvider] {
-        DisplayProvider.displayOrder.filter { hasCredentials(for: $0) && isProviderEnabled($0) }
+        viewModel.providerOrder.filter { hasCredentials(for: $0) && isProviderEnabled($0) }
     }
 
     private func hasShownProviderWithCredentials(excluding excludedProvider: DisplayProvider) -> Bool {
@@ -1925,7 +1908,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         return !hasShownProviderWithCredentials(excluding: provider)
     }
 
-    /// Providers eligible to display right now, in fixed order.
+    /// Providers eligible to display right now, in user order.
     private func displayableProviders() -> [DisplayProvider] {
         let enabled = enabledProvidersWithCredentials()
         if !enabled.isEmpty {
@@ -1933,7 +1916,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         }
         // Nothing is both on and authenticated (e.g. all toggled off) — fall back
         // to anything authenticated so the bar never goes blank.
-        return DisplayProvider.displayOrder.filter { hasCredentials(for: $0) }
+        return viewModel.providerOrder.filter { hasCredentials(for: $0) }
     }
 
     /// The provider shown after the current one when cycling (click or timer).

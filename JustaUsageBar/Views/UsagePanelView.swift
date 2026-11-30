@@ -53,20 +53,50 @@ final class UsagePanelModel: ObservableObject {
     /// No provider is signed in; the panel offers setup instead of cards.
     @Published var needsSetup = false
 
+    /// While a card is being dragged to reorder, keeps the live order so background
+    /// refreshes update card values without snapping cards back mid-drag.
+    @Published var reorderingOrder: [DisplayProvider]?
+    /// Incremented when the panel closes so any active drag or settle resets cleanly.
+    @Published private(set) var reorderCancelCount = 0
+
     var cursorMarks: NSImage?
     var zcodeMark: NSImage?
 
     var onSelect: (DisplayProvider) -> Void = { _ in }
+    var onReorder: ([DisplayProvider]) -> Void = { _ in }
     var onAction: (DisplayProvider) -> Void = { _ in }
     var onRefresh: () -> Void = {}
     var onMore: (NSView) -> Void = { _ in }
     var onUpdate: () -> Void = {}
     var onSetup: () -> Void = {}
     var onQuit: () -> Void = {}
+
+    func cancelReordering() {
+        reorderingOrder = nil
+        reorderCancelCount &+= 1
+    }
+}
+
+private nonisolated struct CardHeightsPreferenceKey: PreferenceKey {
+    static var defaultValue: [DisplayProvider: CGFloat] = [:]
+
+    static func reduce(value: inout [DisplayProvider: CGFloat], nextValue: () -> [DisplayProvider: CGFloat]) {
+        value.merge(nextValue()) { _, new in new }
+    }
 }
 
 struct UsagePanelView: View {
+    fileprivate static let cardListSpace = "usagePanelCards"
+    private static let cardSpacing: CGFloat = 6
+
     @ObservedObject var model: UsagePanelModel
+    @State private var cardHeights: [DisplayProvider: CGFloat] = [:]
+    @State private var draggingProvider: DisplayProvider?
+    @State private var isCardLifted = false
+    @State private var dragSessionID = 0
+    @State private var dragStartCardMinY: CGFloat = 0
+    @State private var dragStartPointerY: CGFloat?
+    @State private var dragDesiredMinY: CGFloat = 0
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -74,16 +104,62 @@ struct UsagePanelView: View {
             if model.needsSetup {
                 setup
             } else {
-                VStack(spacing: 6) {
+                VStack(spacing: Self.cardSpacing) {
                     if let notice = model.offlineNotice {
                         offline(notice)
                     }
-                    ForEach(model.cards) { card in
-                        UsagePanelCardView(
-                            card: card,
-                            isInMenuBar: card.provider == model.currentProvider,
-                            model: model
-                        )
+                    ZStack(alignment: .top) {
+                        VStack(spacing: Self.cardSpacing) {
+                            ForEach(model.cards) { card in
+                                let isPlaceholder = draggingProvider == card.provider
+                                UsagePanelCardView(
+                                    card: card,
+                                    isInMenuBar: card.provider == model.currentProvider,
+                                    isDragging: false,
+                                    isAnyDragging: draggingProvider != nil,
+                                    canReorder: model.cards.count > 1,
+                                    model: model,
+                                    onTap: { handleTap(card.provider) },
+                                    onDragStart: { beginDragIfNeeded(for: card.provider, pointerY: $0) },
+                                    onDragChange: { updateDrag(for: card.provider, drag: $0) },
+                                    onDragEnd: { finishDragIfNeeded(for: card.provider) }
+                                )
+                                // Keep the placeholder in the tree at near-zero opacity so its
+                                // active gesture continues uninterrupted while the floating card moves.
+                                .opacity(isPlaceholder ? 0.001 : 1)
+                                .background(
+                                    GeometryReader { proxy in
+                                        Color.clear.preference(
+                                            key: CardHeightsPreferenceKey.self,
+                                            value: [card.provider: proxy.size.height]
+                                        )
+                                    }
+                                )
+                            }
+                        }
+
+                        if let draggingProvider,
+                           let draggedCard = model.cards.first(where: { $0.provider == draggingProvider }) {
+                            UsagePanelCardView(
+                                card: draggedCard,
+                                isInMenuBar: draggedCard.provider == model.currentProvider,
+                                isDragging: isCardLifted,
+                                isAnyDragging: true,
+                                opaqueBacking: true,
+                                canReorder: false,
+                                model: model,
+                                onTap: {},
+                                onDragStart: { _ in },
+                                onDragChange: { _ in },
+                                onDragEnd: {}
+                            )
+                            .offset(y: dragDesiredMinY)
+                            .allowsHitTesting(false)
+                        }
+                    }
+                    .coordinateSpace(name: Self.cardListSpace)
+                    .onPreferenceChange(CardHeightsPreferenceKey.self) { heights in
+                        cardHeights = heights
                     }
                 }
             }
@@ -94,6 +170,125 @@ struct UsagePanelView: View {
         .font(.system(size: 13))
         // Solid, like the Connections window, instead of the blurred desktop.
         .background(Color(nsColor: .windowBackgroundColor))
+        .onChange(of: model.reorderCancelCount) { _, _ in
+            resetDragState()
+        }
+    }
+
+    private func handleTap(_ provider: DisplayProvider) {
+        guard !isCardLifted else { return }
+        model.onSelect(provider)
+    }
+
+    private func restingLayout() -> (frames: [DisplayProvider: (minY: CGFloat, height: CGFloat)], totalHeight: CGFloat) {
+        var frames: [DisplayProvider: (minY: CGFloat, height: CGFloat)] = [:]
+        var y: CGFloat = 0
+        for (index, card) in model.cards.enumerated() {
+            let height = cardHeights[card.provider] ?? 64
+            frames[card.provider] = (y, height)
+            y += height
+            if index < model.cards.count - 1 {
+                y += Self.cardSpacing
+            }
+        }
+        return (frames, y)
+    }
+
+    private func beginDragIfNeeded(for provider: DisplayProvider, pointerY: CGFloat) {
+        guard !isCardLifted, model.cards.count > 1 else { return }
+        let layout = restingLayout()
+        guard let frame = layout.frames[provider] else { return }
+        dragSessionID &+= 1
+        dragStartCardMinY = frame.minY
+        dragStartPointerY = pointerY
+        dragDesiredMinY = frame.minY
+        draggingProvider = provider
+        model.reorderingOrder = model.cards.map(\.provider)
+        withAnimation(.snappy(duration: 0.14)) {
+            isCardLifted = true
+        }
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+
+    private func updateDrag(for provider: DisplayProvider, drag: DragGesture.Value) {
+        if !isCardLifted {
+            beginDragIfNeeded(for: provider, pointerY: drag.startLocation.y)
+        }
+        guard draggingProvider == provider, isCardLifted else { return }
+        if dragStartPointerY == nil {
+            dragStartPointerY = drag.startLocation.y
+        }
+        let deltaY = drag.location.y - (dragStartPointerY ?? drag.startLocation.y)
+        let layout = restingLayout()
+        guard let draggedHeight = layout.frames[provider]?.height else { return }
+        let minAllowed: CGFloat = -Self.cardSpacing
+        let maxAllowed = max(minAllowed, layout.totalHeight - draggedHeight + Self.cardSpacing)
+        dragDesiredMinY = min(max(dragStartCardMinY + deltaY, minAllowed), maxAllowed)
+
+        // Compare the dragged card's leading edge against each neighbor's midpoint.
+        // Because cards are separated by `cardSpacing`, swapping leaves a `cardSpacing`
+        // hysteresis band regardless of differing card heights, preventing oscillation.
+        var swapped = false
+        for _ in 0..<model.cards.count {
+            guard let currentIndex = model.cards.firstIndex(where: { $0.provider == provider }) else { break }
+            let currentLayout = restingLayout().frames
+            let draggedBottom = dragDesiredMinY + draggedHeight
+
+            if currentIndex + 1 < model.cards.count {
+                let nextProvider = model.cards[currentIndex + 1].provider
+                if let nextFrame = currentLayout[nextProvider], draggedBottom > nextFrame.minY + nextFrame.height / 2 {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        model.cards.swapAt(currentIndex, currentIndex + 1)
+                    }
+                    swapped = true
+                    continue
+                }
+            }
+
+            if currentIndex > 0 {
+                let prevProvider = model.cards[currentIndex - 1].provider
+                if let prevFrame = currentLayout[prevProvider], dragDesiredMinY < prevFrame.minY + prevFrame.height / 2 {
+                    withAnimation(.snappy(duration: 0.2)) {
+                        model.cards.swapAt(currentIndex, currentIndex - 1)
+                    }
+                    swapped = true
+                    continue
+                }
+            }
+
+            break
+        }
+
+        if swapped {
+            model.reorderingOrder = model.cards.map(\.provider)
+            NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+        }
+    }
+
+    private func finishDragIfNeeded(for provider: DisplayProvider) {
+        guard draggingProvider == provider, isCardLifted else { return }
+        let session = dragSessionID
+        let finalOrder = model.cards.map(\.provider)
+        let targetMinY = restingLayout().frames[provider]?.minY ?? dragDesiredMinY
+        dragStartPointerY = nil
+        model.reorderingOrder = nil
+        model.onReorder(finalOrder)
+        withAnimation(.snappy(duration: 0.16)) {
+            dragDesiredMinY = targetMinY
+            isCardLifted = false
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+            if dragSessionID == session {
+                draggingProvider = nil
+            }
+        }
+    }
+
+    private func resetDragState() {
+        dragSessionID &+= 1
+        draggingProvider = nil
+        isCardLifted = false
+        dragStartPointerY = nil
     }
 
     private var header: some View {
@@ -160,7 +355,7 @@ struct UsagePanelView: View {
                     model.onUpdate()
                 }
             } else {
-                Text(model.needsSetup ? "" : "Click a provider to show it in the bar")
+                Text(footerHint)
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
@@ -172,13 +367,30 @@ struct UsagePanelView: View {
         .padding(.horizontal, 4)
         .padding(.vertical, 2)
     }
+
+    private var footerHint: String {
+        if model.needsSetup { return "" }
+        if isCardLifted { return "Drag to reorder" }
+        return "Click a provider to show it in the bar"
+    }
 }
 
 private struct UsagePanelCardView: View {
     let card: UsagePanelCard
     let isInMenuBar: Bool
+    let isDragging: Bool
+    let isAnyDragging: Bool
+    var opaqueBacking = false
+    let canReorder: Bool
     @ObservedObject var model: UsagePanelModel
+    let onTap: () -> Void
+    let onDragStart: (CGFloat) -> Void
+    let onDragChange: (DragGesture.Value) -> Void
+    let onDragEnd: () -> Void
     @State private var hovering = false
+    @State private var didActivateDrag = false
+    @State private var holdTask: Task<Void, Never>?
+    @GestureState private var isPressing = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 7) {
@@ -264,16 +476,85 @@ private struct UsagePanelCardView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(cardFill)
+                .fill(Color(nsColor: .windowBackgroundColor).opacity(opaqueBacking ? 1 : 0))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(cardFill)
+                )
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(stroke, lineWidth: 1)
         )
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .scaleEffect(isDragging ? 1.015 : 1)
+        .shadow(color: Color.black.opacity(isDragging ? 0.18 : 0), radius: isDragging ? 10 : 0, y: isDragging ? 4 : 0)
         .onHover { hovering = $0 }
-        .onTapGesture { model.onSelect(card.provider) }
-        .help(isInMenuBar ? "Shown in the menu bar" : "Show in the menu bar")
+        .gesture(cardGesture)
+        .onChange(of: isPressing) { _, pressing in
+            if !pressing {
+                holdTask?.cancel()
+                holdTask = nil
+                if didActivateDrag {
+                    didActivateDrag = false
+                    onDragEnd()
+                }
+            }
+        }
+        .onChange(of: model.reorderCancelCount) { _, _ in
+            holdTask?.cancel()
+            holdTask = nil
+            didActivateDrag = false
+        }
+        .help(helpText)
+    }
+
+    /// Handles quick clicks, immediate press-and-drag (after 4pt vertical or 6pt total motion),
+    /// and a short 150ms press-and-hold lift without blocking child buttons.
+    private var cardGesture: some Gesture {
+        DragGesture(minimumDistance: 0, coordinateSpace: .named(UsagePanelView.cardListSpace))
+            .updating($isPressing) { _, state, _ in
+                state = true
+            }
+            .onChanged { drag in
+                if didActivateDrag {
+                    onDragChange(drag)
+                    return
+                }
+                guard canReorder else { return }
+                let movedEnough = abs(drag.translation.height) >= 4
+                    || hypot(drag.translation.width, drag.translation.height) >= 6
+                if movedEnough {
+                    holdTask?.cancel()
+                    holdTask = nil
+                    didActivateDrag = true
+                    onDragStart(drag.startLocation.y)
+                    onDragChange(drag)
+                } else if holdTask == nil {
+                    let startY = drag.startLocation.y
+                    holdTask = Task {
+                        try? await Task.sleep(for: .milliseconds(150))
+                        guard !Task.isCancelled else { return }
+                        didActivateDrag = true
+                        onDragStart(startY)
+                    }
+                }
+            }
+            .onEnded { drag in
+                holdTask?.cancel()
+                holdTask = nil
+                if didActivateDrag {
+                    didActivateDrag = false
+                    onDragEnd()
+                } else if hypot(drag.translation.width, drag.translation.height) < 8 {
+                    onTap()
+                }
+            }
+    }
+
+    private var helpText: String {
+        let base = isInMenuBar ? "Shown in the menu bar" : "Show in the menu bar"
+        return canReorder ? "\(base) · Drag to reorder" : base
     }
 
     private var meterColor: Color {
@@ -282,11 +563,12 @@ private struct UsagePanelCardView: View {
 
     /// The same tint and border as the rows of the Connections window.
     private var cardFill: Color {
-        Color.primary.opacity(hovering ? 0.07 : 0.04)
+        let highlighted = isDragging || (hovering && !isAnyDragging)
+        return Color.primary.opacity(highlighted ? 0.07 : 0.04)
     }
 
     private var stroke: Color {
-        Color.primary.opacity(0.07)
+        Color.primary.opacity(isDragging ? 0.16 : 0.07)
     }
 }
 

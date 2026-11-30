@@ -29,7 +29,7 @@ flowchart LR
 | --- | --- |
 | `JustaUsageBarApp` | SwiftUI entry point and settings scene. |
 | `AppDelegate` | Creates the `NSStatusItem`, the usage panel and settings menu, provider images, switching, focus following, and release checks. |
-| `UsagePanelView` | The panel a left or right click opens: one card per provider with its mark, plan, meters, and reset times. Clicking a card shows that provider in the menu bar; the ⋯ button opens the settings menu. |
+| `UsagePanelView` | The panel a left or right click opens: one card per provider with its mark, plan, meters, and reset times. Clicking a card shows that provider in the menu bar; dragging or pressing and holding a card reorders providers across the panel, rotation, and menus; the ⋯ button opens the settings menu. |
 | `SetupView` | The setup window: one row per tool, opened on first launch when nothing is signed in, or from the status item. While it is open, `checkForNewSignIns` looks for sign-ins every three seconds, only while someone is connecting a provider or the window is key. A click skips the discovery cache for that provider alone, for at most ten minutes. The z.ai and DeepSeek rows open in place to take a pasted API key. Clicking **Connected** offers **Disconnect**, which forgets what Usagebar saved for that tool and leaves a CLI's own sign-in alone; the tool stays out of Usagebar until it is connected again. |
 | `ProviderSignIn` | Picks each provider's easiest connection: its CLI's login in Terminal, the claude.ai browser session, a key, or a download page. It reads no credentials. |
 | `UsageViewModel` | UI state, cached credential availability, per-provider refresh scheduling, power-state handling, and launch at login. |
@@ -117,6 +117,7 @@ A configured Codex base URL changes the Codex usage destination. When `CLIRenewa
 | Data | Storage |
 | --- | --- |
 | Display preferences | `UserDefaults` through `@AppStorage` |
+| Provider order | `UserDefaults` (`providerOrder`): provider names only. |
 | Disconnected tools | `UserDefaults` (`disconnectedProviders`): provider names only. |
 | Launch at login | `SMAppService.mainApp` |
 | Last Cursor weekly reading | `UserDefaults`: the percentage and reset time only, so a failed weekly request keeps showing it until it resets. |

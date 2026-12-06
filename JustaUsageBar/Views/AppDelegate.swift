@@ -284,6 +284,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         if bundleId.hasPrefix("com.deepseek.") || name.hasPrefix("deepseek") {
             return .deepseek
         }
+        if bundleId == "com.google.antigravity" || name == "antigravity" {
+            return .antigravity
+        }
         // Grok runs on the Cursor plan, whose marks include it.
         if bundleId.contains("xai") || bundleId.contains("x.ai") || name == "grok" || name.contains("grok") {
             return .cursor
@@ -457,8 +460,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         let hasKimi = viewModel.hasKimiCredentials
         let hasDeepSeek = viewModel.hasDeepSeekCredentials
         let hasQwen = viewModel.hasQwenCredentials
+        let hasAntigravity = viewModel.hasAntigravityCredentials
 
-        if !hasClaude && !hasCodex && !hasCursor && !hasZai && !hasKimi && !hasDeepSeek && !hasQwen {
+        if !hasClaude && !hasCodex && !hasCursor && !hasZai && !hasKimi && !hasDeepSeek && !hasQwen && !hasAntigravity {
             let setupItem = NSMenuItem(title: "Set Up Usagebar…", action: #selector(showSetupWindow), keyEquivalent: "")
             setupItem.target = self
             menu.addItem(setupItem)
@@ -478,6 +482,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 case .zai: "z.ai"
                 case .deepseek: "DeepSeek"
                 case .qwen: "Qwen"
+                case .antigravity: "Antigravity"
                 }
                 let item = NSMenuItem(title: "\(title): \(viewModel.freshnessText(for: provider))", action: nil, keyEquivalent: "")
                 item.isEnabled = false
@@ -506,7 +511,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             displayMenu.addItem(onlyWeeklyItem)
 
             // Provider toggles
-            let authedProviderCount = [hasClaude, hasCodex, hasCursor, hasKimi, hasZai, hasDeepSeek, hasQwen].filter { $0 }.count
+            let authedProviderCount = [hasClaude, hasCodex, hasCursor, hasKimi, hasZai, hasDeepSeek, hasQwen, hasAntigravity].filter { $0 }.count
             if authedProviderCount > 0 {
                 displayMenu.addItem(NSMenuItem.separator())
 
@@ -519,6 +524,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                     case .zai: ("Show z.ai", #selector(toggleShowZai))
                     case .deepseek: ("Show DeepSeek", #selector(toggleShowDeepSeek))
                     case .qwen: ("Show Qwen", #selector(toggleShowQwen))
+                    case .antigravity: ("Show Antigravity", #selector(toggleShowAntigravity))
                     }
                     let toggle = NSMenuItem(title: title, action: action, keyEquivalent: "")
                     toggle.target = self
@@ -533,7 +539,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                     let followItem = NSMenuItem(title: "Follow Active App", action: #selector(toggleFollowActiveApp), keyEquivalent: "")
                     followItem.target = self
                     followItem.state = viewModel.followActiveApp ? .on : .off
-                    followItem.toolTip = "Show the provider of the AI app or terminal CLI you used last (Claude, ChatGPT/Codex, Cursor or Grok Bot, Kimi Code, ZCode, or DeepSeek Harness)"
+                    followItem.toolTip = "Show the provider of the AI app or terminal CLI you used last (Claude, ChatGPT/Codex, Cursor or Grok Bot, Kimi Code, ZCode, DeepSeek Harness, or Antigravity)"
                     displayMenu.addItem(followItem)
 
                     let intervalMenu = NSMenu()
@@ -893,6 +899,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 provider: .qwen, detail: qwen.planName ?? "Token Plan", rows: rows,
                 message: error, actionTitle: error != nil ? "Sign In to QwenCloud…" : nil
             )
+
+        case .antigravity:
+            guard viewModel.hasAntigravityCredentials && viewModel.showAntigravity else { return nil }
+            let antigravity = viewModel.antigravityUsageData
+            let groups = Set(antigravity.quotas.map(\.group))
+            var rows = antigravity.quotas.enumerated().map { index, quota in
+                // Several model groups each get their own limit; name the group then.
+                var label = groups.count > 1
+                    ? (quota.group.split(separator: " ").first.map(String.init) ?? quota.windowLabel)
+                    : quota.windowLabel
+                // Row ids come from labels, so a repeated one gets a number.
+                if antigravity.quotas[..<index].contains(where: { $0.group == quota.group && $0.windowLabel == quota.windowLabel }) {
+                    label += " \(index + 1)"
+                }
+                return UsagePanelRow(
+                    label: label, percent: quota.usedPercent,
+                    resetText: AntigravityUsageData.timeUntil(quota.resetAt)
+                )
+            }
+            if rows.isEmpty {
+                rows.append(UsagePanelRow(label: "7d", percent: 0, resetText: "--"))
+            }
+            let error = viewModel.antigravityError
+            let isClosed = error == AntigravityServiceError.closedMessage
+            return UsagePanelCard(
+                provider: .antigravity, detail: antigravity.planName ?? "Google AI", rows: rows,
+                message: error,
+                note: isClosed && !antigravity.quotas.isEmpty ? "Showing the last reading." : nil,
+                actionTitle: isClosed ? "Open Antigravity" : nil
+            )
         }
     }
 
@@ -934,6 +970,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             case .qwen:
                 self.showSetupWindow()
                 self.setupModel.isSigningInToQwen = true
+            case .antigravity:
+                self.openAntigravity()
             case .cursor: break
             }
         }
@@ -1281,7 +1319,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             (viewModel.showKimi && viewModel.hasKimiCredentials) ||
             (viewModel.showZai && viewModel.hasZaiCredentials) ||
             (viewModel.showDeepSeek && viewModel.hasDeepSeekCredentials) ||
-            (viewModel.showQwen && viewModel.hasQwenCredentials)
+            (viewModel.showQwen && viewModel.hasQwenCredentials) ||
+            (viewModel.showAntigravity && viewModel.hasAntigravityCredentials)
         if !anyShown {
             viewModel[keyPath: keyPath] = true
         }
@@ -1327,6 +1366,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         viewModel.showQwen.toggle()
         ensureAProviderRemainsShown(fallback: \.showQwen)
         NotificationCenter.default.post(name: NSNotification.Name("SettingsChanged"), object: nil)
+    }
+
+    @objc private func toggleShowAntigravity() {
+        viewModel.showAntigravity.toggle()
+        ensureAProviderRemainsShown(fallback: \.showAntigravity)
+        NotificationCenter.default.post(name: NSNotification.Name("SettingsChanged"), object: nil)
+    }
+
+    /// Antigravity's limits come from the running app, so opening it is the fix
+    /// for a stale card. The refresh after launch picks up its server.
+    private func openAntigravity() {
+        guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.google.antigravity") else {
+            NSWorkspace.shared.open(AntigravityAPIService.downloadURL)
+            return
+        }
+        NSWorkspace.shared.openApplication(at: url, configuration: NSWorkspace.OpenConfiguration()) { [weak self] _, _ in
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(8))
+                self?.refreshData()
+            }
+        }
     }
 
     @objc private func setAnimationInterval(_ sender: NSMenuItem) {
@@ -1865,6 +1925,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             return viewModel.hasDeepSeekCredentials
         case .qwen:
             return viewModel.hasQwenCredentials
+        case .antigravity:
+            return viewModel.hasAntigravityCredentials
         }
     }
 
@@ -1884,6 +1946,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             return viewModel.showDeepSeek
         case .qwen:
             return viewModel.showQwen
+        case .antigravity:
+            return viewModel.showAntigravity
         }
     }
 
@@ -2059,6 +2123,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             primary = viewModel.qwenUsageData.longUsedPercent
             secondary = viewModel.qwenUsageData.fiveHourUsedPercent
             label = viewModel.qwenUsageData.longLabel
+        case .antigravity:
+            primary = viewModel.antigravityUsageData.usedPercent
+            secondary = nil
+            label = viewModel.antigravityUsageData.statusLabel
         }
         return StatusRenderKey(
             provider: currentProvider, primary: primary, secondary: secondary, windowLabel: label,
@@ -2096,6 +2164,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             return createDeepSeekImage()
         case .qwen:
             return createQwenImage()
+        case .antigravity:
+            return createSimpleProviderImage(
+                label: "Antigravity",
+                brandColor: brandAntigravityColor,
+                usedPercent: viewModel.antigravityUsageData.usedPercent,
+                glyph: .antigravity,
+                windowLabel: viewModel.antigravityUsageData.statusLabel
+            )
         }
     }
 
@@ -2106,6 +2182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case kimi
         case zai
         case qwen
+        case antigravity
     }
 
     /// Compact status image for the single-percentage providers: brand glyph +
@@ -2133,7 +2210,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             // Cursor's and ZCode's marks are monochrome — adapt to the menu
             // bar theme instead of using the accent color.
             let glyphColor: NSColor = switch glyph {
-            case .cursor, .zai: isDarkMode ? NSColor.white : NSColor(white: 0.1, alpha: 1.0)
+            case .cursor, .zai, .antigravity: isDarkMode ? NSColor.white : NSColor(white: 0.1, alpha: 1.0)
             case .kimi, .qwen: brandColor
             }
             if glyph == .cursor {
@@ -2382,6 +2459,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             path.fill()
         case .qwen:
             qwenMarkPath(in: rect).fill()
+        case .antigravity:
+            // Antigravity's arch, in one color like the other monochrome marks.
+            if let mark = NSImage(named: "AntigravityMark"), mark.size.height > 0 {
+                let height = rect.height + 1.5
+                let width = height * mark.size.width / mark.size.height
+                let tinted = NSImage(size: NSSize(width: width, height: height), flipped: false) { bounds in
+                    mark.draw(in: bounds)
+                    color.set()
+                    bounds.fill(using: .sourceAtop)
+                    return true
+                }
+                tinted.draw(in: NSRect(x: rect.midX - width / 2, y: rect.minY - 0.5, width: width, height: height))
+            }
         }
     }
 
@@ -2835,6 +2925,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     // The blue of DeepSeek's logo, #4D6BFE.
     private var brandQwenColor: NSColor {
         NSColor(red: 0.38, green: 0.36, blue: 0.93, alpha: 1.0)
+    }
+
+    // Google blue, #4285F4, from Antigravity's mark.
+    private var brandAntigravityColor: NSColor {
+        NSColor(red: 0.259, green: 0.522, blue: 0.957, alpha: 1.0)
     }
 
     private var brandDeepSeekColor: NSColor {

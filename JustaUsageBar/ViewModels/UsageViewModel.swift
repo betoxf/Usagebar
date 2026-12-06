@@ -64,6 +64,11 @@ final class UsageViewModel: ObservableObject {
     @Published var qwenUsageData: QwenUsageData = .placeholder
     @Published var qwenError: String?
 
+    // MARK: - Antigravity Published Properties
+
+    @Published var antigravityUsageData: AntigravityUsageData = .placeholder
+    @Published var antigravityError: String?
+
     // MARK: - General
 
     @Published var isLoading: Bool = false
@@ -83,6 +88,7 @@ final class UsageViewModel: ObservableObject {
     @AppStorage("showKimi") var showKimi: Bool = true
     @AppStorage("showDeepSeek") var showDeepSeek: Bool = true
     @AppStorage("showQwen") var showQwen: Bool = true
+    @AppStorage("showAntigravity") var showAntigravity: Bool = true
     @AppStorage("animationInterval") var animationInterval: Double = 8.0
     @AppStorage("followActiveApp") var followActiveApp: Bool = true
     @AppStorage("autoUpdate") var autoUpdate: Bool = true
@@ -183,6 +189,7 @@ final class UsageViewModel: ObservableObject {
             case .zai: return showZai
             case .deepseek: return showDeepSeek
             case .qwen: return showQwen
+            case .antigravity: return showAntigravity
             }
         })
     }
@@ -202,6 +209,7 @@ final class UsageViewModel: ObservableObject {
     var hasKimiCredentials: Bool { availableProviders.contains(.kimi) }
     var hasDeepSeekCredentials: Bool { availableProviders.contains(.deepseek) }
     var hasQwenCredentials: Bool { availableProviders.contains(.qwen) }
+    var hasAntigravityCredentials: Bool { availableProviders.contains(.antigravity) }
 
     var shouldAnimateProviders: Bool {
         !isBackgroundSuspended && !lowPowerMode &&
@@ -385,9 +393,10 @@ final class UsageViewModel: ObservableObject {
         async let kimi = KimiAPIService.shared.detectedAuthSource
         async let deepseek = DeepSeekAPIService.shared.hasCredentials
         async let qwen = QwenAPIService.shared.hasCredentials
+        async let antigravity = AntigravityAPIService.shared.hasCredentials
         let (hasClaude, hasWeb, hasCodex, hasCursor, hasZai, kimiSource, hasDeepSeek) =
             await (claude, web, codex, cursor, zai, kimi, deepseek)
-        let hasQwen = await qwen
+        let (hasQwen, hasAntigravity) = await (qwen, antigravity)
         guard !Task.isCancelled else { return }
         var available: Set<DisplayProvider> = []
         if hasClaude || hasWeb { available.insert(.claude) }
@@ -397,6 +406,7 @@ final class UsageViewModel: ObservableObject {
         if kimiSource != .none { available.insert(.kimi) }
         if hasDeepSeek { available.insert(.deepseek) }
         if hasQwen { available.insert(.qwen) }
+        if hasAntigravity { available.insert(.antigravity) }
         available.subtract(disconnectedProviders)
         if available != availableProviders { availableProviders = available }
         claudeAuthSource = hasClaude ? .oauth : (hasWeb ? .webSession : .none)
@@ -422,7 +432,7 @@ final class UsageViewModel: ObservableObject {
             case .cursor: await CursorAPIService.shared.clearCache()
             case .kimi: await KimiAPIService.shared.clearCache()
             case .zai: await ZaiAPIService.shared.clearCache()
-            case .deepseek, .qwen: break // Read their stored credentials every time.
+            case .deepseek, .qwen, .antigravity: break // Read their stored credentials every time.
             }
         }
         await detectCredentials(forceReload: false)
@@ -492,6 +502,10 @@ final class UsageViewModel: ObservableObject {
                 let data = try await QwenAPIService.shared.fetchUsage()
                 try Task.checkCancellation()
                 qwenUsageData = data
+            case .antigravity:
+                let data = try await AntigravityAPIService.shared.fetchUsage()
+                try Task.checkCancellation()
+                antigravityUsageData = data
             }
             setError(nil, for: provider)
             needsSignIn.remove(provider)
@@ -526,6 +540,12 @@ final class UsageViewModel: ObservableObject {
             } else {
                 renewalPending.remove(provider)
             }
+            if case AntigravityServiceError.appNotRunning(let lastReading) = error {
+                // Antigravity is closed most of the time. Looking for it is a
+                // local file read, so keep the normal pace to notice it opening.
+                if let lastReading { antigravityUsageData = lastReading }
+                refreshStates[provider, default: .init()].retryAt = Date().addingTimeInterval(effectiveRefreshInterval)
+            }
             if Self.isConnectionError(error) {
                 offlineProviders.insert(provider)
                 watchNetwork()
@@ -542,7 +562,8 @@ final class UsageViewModel: ObservableObject {
                 setError("z.ai rejected this key", for: provider)
             } else {
                 setError((error as? APIError)?.errorDescription ??
-                         (error as? KimiServiceError)?.errorDescription ?? error.localizedDescription, for: provider)
+                         (error as? KimiServiceError)?.errorDescription ??
+                         (error as? AntigravityServiceError)?.errorDescription ?? error.localizedDescription, for: provider)
             }
         }
     }
@@ -556,6 +577,7 @@ final class UsageViewModel: ObservableObject {
         case .kimi: kimiError = message
         case .deepseek: deepseekError = message
         case .qwen: qwenError = message
+        case .antigravity: antigravityError = message
         }
     }
 
@@ -804,6 +826,13 @@ final class UsageViewModel: ObservableObject {
         case .zai: clearZaiAPIKey()
         case .deepseek: clearDeepSeekAPIKey()
         case .qwen: signOutQwen()
+        case .antigravity:
+            // Its sign-in stays the app's own; only the saved reading goes.
+            changeCredentials({ AntigravityAPIService.shared.forgetLastReading() }, reset: {
+                self.antigravityUsageData = .placeholder
+                self.antigravityError = nil
+                self.refreshStates[.antigravity] = nil
+            })
         case .cursor:
             changeCredentials({ CursorAPIService.shared.clearCache() }, reset: {
                 self.cursorUsageData = .placeholder

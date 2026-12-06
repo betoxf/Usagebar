@@ -202,6 +202,7 @@ private struct SetupRow: View {
         case .zai: "z.ai"
         case .deepseek: "DeepSeek"
         case .qwen: "Qwen"
+        case .antigravity: "Antigravity"
         }
     }
 
@@ -217,6 +218,7 @@ private struct SetupRow: View {
         case .zai: "z.ai coding plan"
         case .deepseek: "DeepSeek Harness or API key"
         case .qwen: "QwenCloud Token Plan"
+        case .antigravity: "Google AI plan, while Antigravity is open"
         }
     }
 

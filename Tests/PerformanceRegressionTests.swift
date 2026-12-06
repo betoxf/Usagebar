@@ -19,6 +19,7 @@ struct PerformanceRegressionTests {
         try await testExpiredSignIn()
         try await testOffline()
         try await testRenewalPending()
+        try await testAntigravityClosed()
         try await testCodexRenewalRequests()
         testTerminalCommands()
         try await testTerminalSessionScan()
@@ -69,7 +70,7 @@ struct PerformanceRegressionTests {
         check(DisplayProvider.normalizedOrder(from: "") == DisplayProvider.displayOrder, "Empty order did not fall back to default")
         check(
             DisplayProvider.normalizedOrder(from: "deepseek,claude,unknown,claude") ==
-                [.deepseek, .claude, .codex, .cursor, .kimi, .zai, .qwen],
+                [.deepseek, .claude, .codex, .cursor, .kimi, .zai, .qwen, .antigravity],
             "Normalized order did not deduplicate, ignore unknown values, and append missing providers"
         )
         let merged = DisplayProvider.merging(
@@ -77,7 +78,7 @@ struct PerformanceRegressionTests {
             into: DisplayProvider.displayOrder
         )
         check(
-            merged == [.deepseek, .claude, .zai, .kimi, .codex, .cursor, .qwen],
+            merged == [.deepseek, .claude, .zai, .kimi, .codex, .cursor, .qwen, .antigravity],
             "Merging visible reorder disturbed hidden providers: \(merged)"
         )
     }
@@ -239,6 +240,22 @@ struct PerformanceRegressionTests {
         await model.rediscoverCredentialsAndRefresh()
         check(model.needsSignIn == [.cursor], "A rejected Cursor sign-in didn't ask to sign in again")
         model.showCursor = false
+    }
+
+    @MainActor static func testAntigravityClosed() async throws {
+        await FakeProviders.reset()
+        await FakeProviders.setAvailable([.antigravity])
+        await AntigravityAPIService.shared.setClosed(true)
+        defer { Task { await AntigravityAPIService.shared.setClosed(false); await FakeProviders.setAvailable([.claude, .codex, .kimi]) } }
+        let model = UsageViewModel(startAutomatically: false)
+        defer { model.stopAutoRefresh() }
+        model.showAntigravity = true
+        await model.refresh(); await model.refresh(); await model.refresh()
+        check(model.antigravityError == "Antigravity is closed", "A closed Antigravity read as another error")
+        check(model.antigravityUsageData.testValue == -1, "A closed Antigravity dropped the saved reading")
+        // Closed is Antigravity's usual state, so opening it must show up at the normal pace.
+        let retry = model.refreshStates[.antigravity]?.retryAt ?? .distantFuture
+        check(retry <= Date().addingTimeInterval(601), "A closed Antigravity backed off past the normal pace")
     }
 
     @MainActor static func testRenewalPending() async throws {

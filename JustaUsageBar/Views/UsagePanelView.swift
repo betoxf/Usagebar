@@ -626,6 +626,11 @@ struct ProviderMark: View {
                     .foregroundStyle(Color(red: 0.38, green: 0.36, blue: 0.93))
                 Text("Qwen").fontWeight(.semibold)
             }
+        case .antigravity:
+            HStack(spacing: 5) {
+                templateImage(NSImage(named: "AntigravityMark"), height: 12)
+                Text("Antigravity").fontWeight(.semibold)
+            }
         }
     }
 

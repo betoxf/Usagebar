@@ -77,9 +77,10 @@ extension AppDelegate {
         verifyCursorOutage()
         verifyDeepSeek()
         verifyQwen()
+        verifyAntigravity()
 
         viewModel.useRenderingFixtures([.claude, .codex])
-        let sheet = NSImage(size: NSSize(width: 560, height: 240))
+        let sheet = NSImage(size: NSSize(width: 740, height: 240))
         for (row, appearance) in [NSAppearance.Name.aqua, .darkAqua].enumerated() {
             statusItem.button?.appearance = NSAppearance(named: appearance)
             currentProvider = .claude
@@ -105,7 +106,7 @@ extension AppDelegate {
             }
             sheet.lockFocus()
             (light ? NSColor.white : NSColor(white: 0.12, alpha: 1)).setFill()
-            NSRect(x: 0, y: row * 120, width: 560, height: 120).fill()
+            NSRect(x: 0, y: row * 120, width: 740, height: 120).fill()
             let attrs: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: 12),
                 .foregroundColor: light ? NSColor.black : NSColor.white
@@ -198,6 +199,47 @@ extension AppDelegate {
             executable: "/usr/local/bin/claude", arguments: ["claude"],
             baseURL: "https://token-plan.maas.qwencloudapi.com/apps/anthropic/v1"
         ) == .qwen, "Claude Code on the Qwen gateway not attributed to Qwen")
+    }
+
+    private func verifyAntigravity() {
+        // Zero is a protobuf default, so an exhausted bucket has no fraction.
+        let summary = Data(#"""
+        {"response":{"groups":[
+          {"displayName":"Gemini Models","buckets":[{"window":"weekly","remainingFraction":0.25,"resetTime":"2030-01-08T06:15:54Z"}]},
+          {"displayName":"Claude Models","buckets":[{"window":"weekly","resetTime":"2030-01-08T06:15:54.120Z"},{"window":"weekly"}]}
+        ]}}
+        """#.utf8)
+        let usage = AntigravityAPIService.parseQuotaSummary(summary)
+        precondition(usage?.quotas.map(\.usedPercent) == [75, 100], "Antigravity buckets misread")
+        precondition(usage?.quotas.first?.resetAt == ISO8601DateFormatter().date(from: "2030-01-08T06:15:54Z"), "Antigravity reset misread")
+        precondition(usage?.usedPercent == 100 && usage?.statusLabel == "W", "Antigravity menu bar shows the wrong limit")
+        precondition(AntigravityAPIService.parseQuotaSummary(Data(#"{"response":{}}"#.utf8)) == nil, "Empty Antigravity summary read as usage")
+
+        let status = Data(#"{"userStatus":{"userTier":{"id":"g1-pro-tier","name":"Antigravity"}}}"#.utf8)
+        precondition(AntigravityAPIService.parsePlanName(status) == "Google AI Pro", "Antigravity plan misread")
+        let daemon = Data(#"{"pid":123,"httpsPort":1,"httpPort":61375,"lsVersion":"2","csrfToken":"t"}"#.utf8)
+        let parsed = AntigravityAPIService.parseDaemonFile(daemon)
+        precondition(parsed?.0.port == 61375 && parsed?.1 == 123, "Antigravity daemon file misread")
+        precondition(AntigravityAPIService.parseDaemonFile(Data(#"{"pid":123,"httpPort":61375}"#.utf8)) == nil,
+                     "Antigravity daemon file without a token accepted")
+
+        let saved = AntigravityUsageData(quotas: [AntigravityQuota(group: "G", window: "weekly", usedPercent: 5, resetAt: Date(timeIntervalSinceNow: -1))])
+        precondition(saved.unexpired() == nil, "A reading past its reset was kept")
+        precondition(usage?.unexpired() != nil, "A current reading was dropped")
+
+        viewModel.useRenderingFixtures([.antigravity])
+        viewModel.showAntigravity = true
+        viewModel.antigravityUsageData = usage ?? .placeholder
+        var card = panelCards().first { $0.provider == .antigravity }
+        precondition(card?.rows.map(\.label) == ["Gemini", "Claude"], "Antigravity groups not named apart")
+        viewModel.antigravityError = AntigravityServiceError.closedMessage
+        card = panelCards().first { $0.provider == .antigravity }
+        precondition(card?.actionTitle == "Open Antigravity" && card?.note != nil, "Closed Antigravity gave no way to update")
+        let (image, width) = createProviderImage(for: .antigravity)
+        precondition(width == 50 && image.size.width == 50, "Antigravity status image has the wrong size")
+        viewModel.antigravityError = nil
+        viewModel.antigravityUsageData = .placeholder
+        viewModel.showAntigravity = false
     }
 
     private func verifyDeepSeek() {
@@ -573,7 +615,7 @@ extension AppDelegate {
         precondition(panelModel.cards.map(\.provider) == [.deepseek, .codex, .claude], "Reordered panel cards did not persist")
         precondition(displayableProviders() == [.deepseek, .codex, .claude], "Rotation order did not follow reordered providers")
         precondition(providerAfter(.deepseek) == .codex && providerAfter(.codex) == .claude, "Cycling skipped custom order")
-        precondition(viewModel.providerOrder == [.deepseek, .codex, .cursor, .kimi, .zai, .claude, .qwen],
+        precondition(viewModel.providerOrder == [.deepseek, .codex, .cursor, .kimi, .zai, .claude, .qwen, .antigravity],
                      "Hidden providers shifted during visible reorder: \(viewModel.providerOrder)")
         // Reset back to default order for subsequent assertions.
         viewModel.providerOrder = DisplayProvider.displayOrder
@@ -679,6 +721,6 @@ struct StatusRenderingTests {
         let output = ProcessInfo.processInfo.environment["USAGEBAR_RENDER_OUTPUT"].map { URL(fileURLWithPath: $0) }
         try AppDelegate(viewModel: model).verifyRendering(output: output)
         verifyCLIRenewalCooldowns()
-        print("PASS: CLI renewal cooldowns, DeepSeek credentials and balances, Qwen usage parsing, Cursor outages, plan names, setup status and model, setup/Claude/Codex menus, closed-menu reuse, status image caching, light/dark rendering, Claude without a 5-hour window, focus following")
+        print("PASS: CLI renewal cooldowns, DeepSeek credentials and balances, Qwen usage parsing, Antigravity quota parsing, Cursor outages, plan names, setup status and model, setup/Claude/Codex menus, closed-menu reuse, status image caching, light/dark rendering, Claude without a 5-hour window, focus following")
     }
 }

@@ -410,12 +410,15 @@ private struct UsagePanelCardView: View {
             }
             .frame(height: 18)
 
+            let groupedLimits = card.provider == .antigravity && card.rows.contains { $0.label.contains(" ") }
             ForEach(card.rows) { row in
                 HStack(spacing: 8) {
                     Text(row.label)
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
-                        .frame(width: 38, alignment: .leading)
+                        .lineLimit(groupedLimits ? 1 : nil)
+                        .truncationMode(.middle)
+                        .frame(width: groupedLimits ? 92 : 38, alignment: .leading)
                     if let amount = row.amount {
                         Text(amount)
                             .fontWeight(.semibold)

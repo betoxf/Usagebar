@@ -904,15 +904,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             guard viewModel.hasAntigravityCredentials && viewModel.showAntigravity else { return nil }
             let antigravity = viewModel.antigravityUsageData
             let groups = Set(antigravity.quotas.map(\.group))
-            var rows = antigravity.quotas.enumerated().map { index, quota in
-                // Several model groups each get their own limit; name the group then.
-                var label = groups.count > 1
-                    ? (quota.group.split(separator: " ").first.map(String.init) ?? quota.windowLabel)
-                    : quota.windowLabel
-                // Row ids come from labels, so a repeated one gets a number.
-                if antigravity.quotas[..<index].contains(where: { $0.group == quota.group && $0.windowLabel == quota.windowLabel }) {
-                    label += " \(index + 1)"
+            var labelCounts: [String: Int] = [:]
+            var rows = antigravity.quotas.map { quota in
+                // One group can have both a 5h and a weekly limit. SwiftUI uses the label as the row ID.
+                var label = quota.windowLabel
+                if groups.count > 1 && !quota.group.isEmpty {
+                    let group = quota.group
+                        .replacingOccurrences(of: " models$", with: "", options: [.regularExpression, .caseInsensitive])
+                        .replacingOccurrences(of: " and ", with: "/")
+                    label = "\(group) \(label)"
                 }
+                labelCounts[label, default: 0] += 1
+                if let count = labelCounts[label], count > 1 { label += " \(count)" }
                 return UsagePanelRow(
                     label: label, percent: quota.usedPercent,
                     resetText: AntigravityUsageData.timeUntil(quota.resetAt)

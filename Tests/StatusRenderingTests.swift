@@ -231,7 +231,18 @@ extension AppDelegate {
         viewModel.showAntigravity = true
         viewModel.antigravityUsageData = usage ?? .placeholder
         var card = panelCards().first { $0.provider == .antigravity }
-        precondition(card?.rows.map(\.label) == ["Gemini", "Claude"], "Antigravity groups not named apart")
+        precondition(card?.rows.map(\.label) == ["Gemini 7d", "Claude 7d"], "Antigravity groups not named apart")
+        let multipleWindows = Data(#"""
+        {"response":{"groups":[
+          {"displayName":"Gemini Models","buckets":[{"window":"weekly","remainingFraction":0.1},{"window":"5h","remainingFraction":0.8}]},
+          {"displayName":"Claude and GPT models","buckets":[{"window":"weekly","remainingFraction":0.7},{"window":"5h","remainingFraction":1}]}
+        ]}}
+        """#.utf8)
+        viewModel.antigravityUsageData = AntigravityAPIService.parseQuotaSummary(multipleWindows) ?? .placeholder
+        let rows = panelCard(for: .antigravity)?.rows ?? []
+        precondition(rows.map(\.label) == ["Gemini 7d", "Gemini 5h", "Claude/GPT 7d", "Claude/GPT 5h"])
+        precondition(Set(rows.map(\.id)).count == 4, "SwiftUI can reuse a different Antigravity limit's reading")
+        precondition(rows.map(\.percent) == [90, 20, 30, 0])
         viewModel.antigravityError = AntigravityServiceError.closedMessage
         card = panelCards().first { $0.provider == .antigravity }
         precondition(card?.actionTitle == "Open Antigravity" && card?.note != nil, "Closed Antigravity gave no way to update")

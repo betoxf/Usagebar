@@ -157,6 +157,26 @@ nonisolated struct QwenUsageData { var testValue = 0; static let placeholder = Q
     }
 }
 
+nonisolated struct AntigravityUsageData { var testValue = 0; static let placeholder = AntigravityUsageData() }
+
+nonisolated enum AntigravityServiceError: Error, LocalizedError {
+    case appNotRunning(lastReading: AntigravityUsageData?)
+    var errorDescription: String? { "Antigravity is closed" }
+}
+
+@ProviderActor final class AntigravityAPIService {
+    static let shared = AntigravityAPIService()
+    var isClosed = false
+    var hasCredentials: Bool { FakeProviders.probe(.antigravity) }
+    func setClosed(_ value: Bool) { isClosed = value }
+    func forgetLastReading() {}
+    func fetchUsage() async throws -> AntigravityUsageData {
+        let value = try await FakeProviders.fetch(.antigravity)
+        if isClosed { throw AntigravityServiceError.appNotRunning(lastReading: AntigravityUsageData(testValue: -1)) }
+        return AntigravityUsageData(testValue: value)
+    }
+}
+
 nonisolated struct DeepSeekUsageData { var testValue = 0; static let placeholder = DeepSeekUsageData() }
 
 @ProviderActor final class DeepSeekAPIService {

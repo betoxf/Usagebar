@@ -20,6 +20,7 @@ flowchart LR
     Services --> Kimi["Kimi Code usage API"]
     Services --> DeepSeek["DeepSeek balance APIs"]
     Services --> Qwen["QwenCloud console gateway"]
+    Services --> Antigravity["Antigravity's local language server"]
     UI --> Releases["GitHub Releases API"]
 ```
 
@@ -46,6 +47,7 @@ flowchart LR
 | `QwenAPIService` | Reads QwenCloud Token Plan usage (5-hour, weekly, and monthly windows) through the QwenCloud console's gateway, with the console session saved by `QwenAuthView`. Token Plan API keys cannot read their own quota. |
 | `QwenAuthView` | Signs in to the QwenCloud console in a non-persistent web view and hands back its `qwencloud.com` Cookie header. |
 | `DeepSeekAPIService` | Discovers a DeepSeek API key or DeepSeek Harness's account sign-in and normalizes the prepaid balance. |
+| `AntigravityAPIService` | Reads the Google AI plan's Antigravity limits (one per model group, such as the weekly Gemini limit) from the language server of the running Antigravity app, on 127.0.0.1. It reads no Google credential. |
 | `KeychainTool` | Reads a Keychain secret through `/usr/bin/security` without holding up other work when that tool has to ask. |
 | `CredentialStorage` | Encrypts Usagebar-managed Claude browser-session data and optional Kimi, z.ai, DeepSeek, and QwenCloud credentials locally. |
 
@@ -70,7 +72,7 @@ The browser login view owns a cancellable repeating timer. Dismantling the view 
 
 ## Focus following
 
-With Follow Active App on, the frontmost application selects the provider: Claude, ChatGPT or Codex, Cursor and Grok Bot (Cursor's agent app, on the same subscription), Kimi Code, ZCode (z.ai), and DeepSeek Harness map by bundle identifier or name. When Grok Bot is signed in to the same Cursor account, the menu titles the Cursor section "Cursor & Grok Bot"; Usagebar compares only the hashed account keys in Grok Bot's `sand-secrets.json`, never its tokens. Grok runs on the Cursor plan, so the Cursor entry, whose marks include xAI and Grok, stands for both, and Grok in front selects it. An AI company's menu bar helper or background agent, such as Codex's computer-use service (`com.openai.sky.CUAService`), is never followed, since it has no Dock icon. An AI app that turns active without a window of its own on screen (a helper, a companion panel) is followed only once it shows one, so the bar keeps the provider of the window the user is looking at; each refresh also restores the frontmost AI app's provider if the bar drifted from it. Any other application, including a terminal whose CLI has ended, leaves the last provider on screen and lets rotation resume; a manual click overrides it until the next AI app or CLI comes to the front.
+With Follow Active App on, the frontmost application selects the provider: Claude, ChatGPT or Codex, Cursor and Grok Bot (Cursor's agent app, on the same subscription), Kimi Code, ZCode (z.ai), DeepSeek Harness, and Antigravity (`com.google.antigravity`) map by bundle identifier or name. When Grok Bot is signed in to the same Cursor account, the menu titles the Cursor section "Cursor & Grok Bot"; Usagebar compares only the hashed account keys in Grok Bot's `sand-secrets.json`, never its tokens. Grok runs on the Cursor plan, so the Cursor entry, whose marks include xAI and Grok, stands for both, and Grok in front selects it. An AI company's menu bar helper or background agent, such as Codex's computer-use service (`com.openai.sky.CUAService`), is never followed, since it has no Dock icon. An AI app that turns active without a window of its own on screen (a helper, a companion panel) is followed only once it shows one, so the bar keeps the provider of the window the user is looking at; each refresh also restores the frontmost AI app's provider if the bar drifted from it. Any other application, including a terminal whose CLI has ended, leaves the last provider on screen and lets rotation resume; a manual click overrides it until the next AI app or CLI comes to the front.
 
 An application that is not mapped is checked for terminal sessions. `TerminalAgentDetector` lists pseudo-terminals by last input time, which is how `w` measures idle time, and reads the foreground processes of the most recently used session that the application hosts. A session with another application bundle among its ancestors belongs to that application; sessions under a detached server such as tmux or iTermServer count for any application that hosts a terminal. The launch path and arguments identify Claude Code, Codex, Cursor Agent, Kimi, DeepSeek Harness (`dsh`), `deepseek-tui`, Qwen Code, and Grok, which selects Cursor. For Claude Code, `ANTHROPIC_BASE_URL` in the process environment selects z.ai, Kimi, DeepSeek, or Qwen (`qwencloudapi.com`) when it points at their gateway, and no provider when it points at another one.
 
@@ -92,6 +94,8 @@ z.ai reads an API key saved in Usagebar, then `Z_AI_API_KEY`, `ZAI_API_KEY`, or 
 
 DeepSeek priority is: an API key saved in Usagebar, `DEEPSEEK_API_KEY` from the environment, the same key in DeepSeek Harness's `${DSH_HOME}/.credentials.yaml` (default `~/.dsh/.credentials.yaml`), a top-level `api_key` in `~/.deepseek/config.toml`, then the `deepseek-account-platform/default` account grant in Harness's file. That config file can hold other providers' keys, so its key is skipped when `provider` or `base_url` names another provider, and sections are never read. Harness's key is read outside its `records:` section for the same reason. An API key uses DeepSeek's documented balance endpoint. The account grant uses the private endpoint behind Harness's own account page, and only when the grant's issuer is `https://platform.deepseek.com`, so a private deployment's token never reaches DeepSeek. These sources are read on every use, and Usagebar never writes to Harness's or `deepseek-tui`'s files or refreshes their credentials; a rejected account token stays for Harness to handle. DeepSeek is prepaid, so its reading is an amount rather than a percentage, and a request that fails keeps the last amount, or `--` before the first, instead of showing an empty balance.
 
+Antigravity keeps its Google sign-in encrypted with its own Keychain key, and Usagebar does not read it. Antigravity counts as connected when `Antigravity.app` is in `/Applications` or `~/Applications` and `~/.gemini/antigravity` exists. While Antigravity runs, its language server writes `~/.gemini/antigravity/daemon/hub_<port>.json` (mode `0600`) with its process id, local HTTP port, and a per-launch CSRF token. Usagebar reads the newest such file whose process id is still alive and is Antigravity's `language_server`, so the token goes only to the process that issued it, and calls `RetrieveUserQuotaSummary` and `GetUserStatus` with that token in `X-Codeium-Csrf-Token`. Only the limits and the plan tier's id are kept; the name, email, and picture in the status answer are ignored. While Antigravity is closed there is nothing to ask, so the card shows the last reading and offers **Open Antigravity**; the check is a local file read, so it repeats at the normal pace instead of backing off, and an Antigravity opened from the Dock appears at the next refresh.
+
 ## Network boundaries
 
 | Purpose | Default destination |
@@ -109,6 +113,7 @@ DeepSeek priority is: an API key saved in Usagebar, `DEEPSEEK_API_KEY` from the 
 | z.ai quota | `https://api.z.ai/api/monitor/usage/quota/limit` |
 | QwenCloud sign-in and console page (session token) | `https://home.qwencloud.com/analytics/token-plan?region=ap-southeast-1`, `https://home.qwencloud.com/tool/user/info.json` |
 | QwenCloud Token Plan usage and plan | `https://cs-data.qwencloud.com/data/api.json` (private console gateway) |
+| Antigravity limits and plan (local only) | `http://127.0.0.1:<port>/exa.language_server_pb.LanguageServerService/RetrieveUserQuotaSummary` and `.../GetUserStatus`, on the port Antigravity's daemon file names |
 
 A configured Codex base URL changes the Codex usage destination. When `CLIRenewal` asks Claude Code or Codex to renew a sign-in, that CLI sends its own requests to its provider (its token and usage endpoints); Usagebar does not see them. Provider-private endpoints or payloads can change independently.
 
@@ -121,6 +126,7 @@ A configured Codex base URL changes the Codex usage destination. When `CLIRenewa
 | Disconnected tools | `UserDefaults` (`disconnectedProviders`): provider names only. |
 | Launch at login | `SMAppService.mainApp` |
 | Last Cursor weekly reading | `UserDefaults`: the percentage and reset time only, so a failed weekly request keeps showing it until it resets. |
+| Last Antigravity reading | `UserDefaults` (`antigravityLastReading`): each limit's group, window, percentage and reset time, and the plan name, so a closed Antigravity still shows them after Usagebar relaunches. Dropped once every limit has reset, or on **Disconnect**. |
 | Terminal sign-in | A `.command` file in the temporary directory that holds only the provider's login command and deletes itself when it finishes. |
 | Claude browser-session data, OAuth mirror, optional Kimi credential, z.ai and DeepSeek API keys, and the QwenCloud console Cookie header | `~/Library/Application Support/JustaUsageBar/credentials.enc` |
 | Provider CLI credentials | Provider-owned files or Keychain items; Kimi OAuth tokens may be refreshed in place, while other provider credentials are read only |

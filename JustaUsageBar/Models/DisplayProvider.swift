@@ -8,9 +8,10 @@ nonisolated enum DisplayProvider: String, CaseIterable, Sendable {
     case zai
     case deepseek
     case qwen
+    case antigravity
 
     /// Default order used for the panel, cycling, and menus before custom reordering.
-    static let displayOrder: [DisplayProvider] = [.claude, .codex, .cursor, .kimi, .zai, .deepseek, .qwen]
+    static let displayOrder: [DisplayProvider] = [.claude, .codex, .cursor, .kimi, .zai, .deepseek, .qwen, .antigravity]
 
     /// Restores a persisted comma-separated provider order, dropping unknown or duplicate
     /// entries and appending any missing providers in their default order.

@@ -42,6 +42,8 @@ nonisolated enum ProviderSignIn: Equatable {
             return .apiKey(page: URL(string: "https://platform.deepseek.com/api_keys")!)
         case .qwen:
             return .qwenWebsite
+        case .antigravity:
+            return .download(title: "Get Antigravity", url: AntigravityAPIService.downloadURL)
         }
     }
 

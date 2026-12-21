@@ -32,7 +32,15 @@ struct UsagePanelCard: Identifiable {
     var actionTitle: String?
     /// The command the action runs, shown beside its button.
     var actionDetail: String?
+    /// Rows the card can hide, with a control under the rows to do it.
+    var extraRows: UsagePanelExtraRows?
     var id: DisplayProvider { provider }
+}
+
+/// Limits a card can hide, e.g. Antigravity's for Claude and GPT models.
+struct UsagePanelExtraRows: Equatable {
+    let name: String
+    let isShown: Bool
 }
 
 /// A line above the cards about every provider at once, e.g. being offline.
@@ -65,6 +73,7 @@ final class UsagePanelModel: ObservableObject {
     var onSelect: (DisplayProvider) -> Void = { _ in }
     var onReorder: ([DisplayProvider]) -> Void = { _ in }
     var onAction: (DisplayProvider) -> Void = { _ in }
+    var onToggleExtraRows: () -> Void = {}
     var onRefresh: () -> Void = {}
     var onMore: (NSView) -> Void = { _ in }
     var onUpdate: () -> Void = {}
@@ -410,12 +419,15 @@ private struct UsagePanelCardView: View {
             }
             .frame(height: 18)
 
+            let groupedLimits = card.provider == .antigravity && card.rows.contains { $0.label.contains(" ") }
             ForEach(card.rows) { row in
                 HStack(spacing: 8) {
                     Text(row.label)
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
-                        .frame(width: 38, alignment: .leading)
+                        .lineLimit(groupedLimits ? 1 : nil)
+                        .truncationMode(.middle)
+                        .frame(width: groupedLimits ? 92 : 38, alignment: .leading)
                     if let amount = row.amount {
                         Text(amount)
                             .fontWeight(.semibold)
@@ -438,22 +450,45 @@ private struct UsagePanelCardView: View {
                 }
             }
 
+            if let extra = card.extraRows {
+                Button { model.onToggleExtraRows() } label: {
+                    HStack(spacing: 4) {
+                        Text("\(extra.isShown ? "Hide" : "Show") \(extra.name)")
+                        Image(systemName: extra.isShown ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 9, weight: .medium))
+                    }
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
+            }
+
+            // A short message and its note leave room for the link beside them.
+            let linkBesideMessage = card.message != nil && card.note != nil && card.actionDetail == nil
             if let message = card.message {
-                VStack(alignment: .leading, spacing: 2) {
-                    // "Not connected" has no rows and isn't an error.
-                    Text(message)
-                        .font(.system(size: 12, weight: card.note == nil ? .regular : .medium))
-                        .foregroundStyle(card.rows.isEmpty ? Color.secondary : Color(nsColor: .systemOrange))
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let note = card.note {
-                        Text(note)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        // "Not connected" has no rows and isn't an error.
+                        Text(message)
+                            .font(.system(size: 12, weight: card.note == nil ? .regular : .medium))
+                            .foregroundStyle(card.rows.isEmpty ? Color.secondary : Color(nsColor: .systemOrange))
                             .fixedSize(horizontal: false, vertical: true)
+                        if let note = card.note {
+                            Text(note)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    if linkBesideMessage, let actionTitle = card.actionTitle {
+                        Spacer(minLength: 0)
+                        actionLink(actionTitle)
                     }
                 }
             }
-            if let actionTitle = card.actionTitle {
+            if let actionTitle = card.actionTitle, !linkBesideMessage {
                 if let detail = card.actionDetail {
                     HStack(spacing: 8) {
                         Button(actionTitle) { model.onAction(card.provider) }
@@ -466,9 +501,7 @@ private struct UsagePanelCardView: View {
                     .padding(.top, 2)
                     .help("Runs \(detail) in Terminal. Usagebar refreshes when it finishes.")
                 } else {
-                    Button(actionTitle) { model.onAction(card.provider) }
-                        .buttonStyle(.link)
-                        .font(.system(size: 12))
+                    actionLink(actionTitle)
                 }
             }
         }
@@ -507,6 +540,12 @@ private struct UsagePanelCardView: View {
             didActivateDrag = false
         }
         .help(helpText)
+    }
+
+    private func actionLink(_ title: String) -> some View {
+        Button(title) { model.onAction(card.provider) }
+            .buttonStyle(.link)
+            .font(.system(size: 12))
     }
 
     /// Handles quick clicks, immediate press-and-drag (after 4pt vertical or 6pt total motion),
@@ -625,6 +664,11 @@ struct ProviderMark: View {
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(Color(red: 0.38, green: 0.36, blue: 0.93))
                 Text("Qwen").fontWeight(.semibold)
+            }
+        case .antigravity:
+            HStack(spacing: 5) {
+                templateImage(NSImage(named: "AntigravityMark"), height: 12)
+                Text("Antigravity").fontWeight(.semibold)
             }
         }
     }

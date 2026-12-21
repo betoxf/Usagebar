@@ -99,6 +99,8 @@ struct UsagePanelView: View {
     private static let cardSpacing: CGFloat = 6
 
     @ObservedObject var model: UsagePanelModel
+    /// The window supplies a Liquid Glass background, so the view paints none.
+    var onGlass = false
     @State private var cardHeights: [DisplayProvider: CGFloat] = [:]
     @State private var draggingProvider: DisplayProvider?
     @State private var isCardLifted = false
@@ -177,8 +179,9 @@ struct UsagePanelView: View {
         .padding(10)
         .frame(width: 340)
         .font(.system(size: 13))
-        // Solid, like the Connections window, instead of the blurred desktop.
-        .background(Color(nsColor: .windowBackgroundColor))
+        // Without glass: solid, like the Connections window.
+        .background(onGlass ? Color.clear : Color(nsColor: .windowBackgroundColor))
+        .environment(\.isOnGlass, onGlass)
         .onChange(of: model.reorderCancelCount) { _, _ in
             resetDragState()
         }
@@ -384,7 +387,20 @@ struct UsagePanelView: View {
     }
 }
 
+private struct IsOnGlassKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var isOnGlass: Bool {
+        get { self[IsOnGlassKey.self] }
+        set { self[IsOnGlassKey.self] = newValue }
+    }
+}
+
 private struct UsagePanelCardView: View {
+    @Environment(\.isOnGlass) private var isOnGlass
+    @Environment(\.colorScheme) private var colorScheme
     let card: UsagePanelCard
     let isInMenuBar: Bool
     let isDragging: Bool
@@ -508,18 +524,14 @@ private struct UsagePanelCardView: View {
         .padding(EdgeInsets(top: 10, leading: 12, bottom: 11, trailing: 12))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color(nsColor: .windowBackgroundColor).opacity(opaqueBacking ? 1 : 0))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(cardFill)
-                )
+            cardShape
+                .fill(backing)
+                .overlay(cardShape.fill(cardFill))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(stroke, lineWidth: 1)
+            cardShape.strokeBorder(stroke, lineWidth: isOnGlass ? 0.5 : 1)
         )
-        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .contentShape(cardShape)
         .scaleEffect(isDragging ? 1.015 : 1)
         .shadow(color: Color.black.opacity(isDragging ? 0.18 : 0), radius: isDragging ? 10 : 0, y: isDragging ? 4 : 0)
         .onHover { hovering = $0 }
@@ -600,14 +612,31 @@ private struct UsagePanelCardView: View {
         card.provider == .claude ? Color(nsColor: .usagebarClaudeOrange) : .primary
     }
 
-    /// The same tint and border as the rows of the Connections window.
+    private var cardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: isOnGlass ? 14 : 8, style: .continuous)
+    }
+
+    /// Hides the cards a dragged card passes over.
+    private var backing: AnyShapeStyle {
+        guard opaqueBacking else { return AnyShapeStyle(Color.clear) }
+        return isOnGlass ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(Color(nsColor: .windowBackgroundColor))
+    }
+
+    /// The same tint and border as the rows of the Connections window. On glass,
+    /// a lighter layer that lets the glass show and keeps the text readable.
     private var cardFill: Color {
         let highlighted = isDragging || (hovering && !isAnyDragging)
+        if isOnGlass {
+            return colorScheme == .dark
+                ? Color.white.opacity(highlighted ? 0.14 : 0.08)
+                : Color.white.opacity(highlighted ? 0.6 : 0.4)
+        }
         return Color.primary.opacity(highlighted ? 0.07 : 0.04)
     }
 
     private var stroke: Color {
-        Color.primary.opacity(isDragging ? 0.16 : 0.07)
+        if isOnGlass { return Color.white.opacity(colorScheme == .dark ? 0.16 : 0.55) }
+        return Color.primary.opacity(isDragging ? 0.16 : 0.07)
     }
 }
 
@@ -826,23 +855,45 @@ final class UsagePanel: NSPanel {
         isReleasedWhenClosed = false
         collectionBehavior = [.transient, .ignoresCycle, .moveToActiveSpace, .fullScreenAuxiliary]
 
+        let hosting = NSHostingView(rootView: rootView)
         let container = NSView()
         container.wantsLayer = true
         container.layer?.cornerRadius = 12
         container.layer?.cornerCurve = .continuous
         container.layer?.masksToBounds = true
-
-        // The SwiftUI view paints its own solid background.
-        let hosting = NSHostingView(rootView: rootView)
-        hosting.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(hosting)
-        NSLayoutConstraint.activate([
-            hosting.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            hosting.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            hosting.topAnchor.constraint(equalTo: container.topAnchor),
-            hosting.bottomAnchor.constraint(equalTo: container.bottomAnchor)
-        ])
+        if #available(macOS 26, *), rootView.onGlass {
+            container.layer?.cornerRadius = 22
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = 22
+            // Without a tint, dark windows behind a light panel turn it gray
+            // and the text loses its contrast.
+            glass.tintColor = NSColor(name: nil) { appearance in
+                appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+                    ? NSColor(white: 0.1, alpha: 0.45)
+                    : NSColor(white: 1, alpha: 0.55)
+            }
+            Self.pin(glass, to: container)
+        }
+        // Above the glass, not inside it: glass mutes the colors of its content.
+        // Without glass the SwiftUI view paints its own solid background.
+        Self.pin(hosting, to: container)
         contentView = container
+    }
+
+    /// Liquid Glass needs macOS 26; older systems keep the solid panel.
+    static var supportsGlass: Bool {
+        if #available(macOS 26, *) { true } else { false }
+    }
+
+    private static func pin(_ view: NSView, to container: NSView) {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            view.topAnchor.constraint(equalTo: container.topAnchor),
+            view.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+        ])
     }
 
     override var canBecomeKey: Bool { true }

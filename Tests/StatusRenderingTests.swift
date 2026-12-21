@@ -243,6 +243,21 @@ extension AppDelegate {
         precondition(rows.map(\.label) == ["Gemini 7d", "Gemini 5h", "Claude/GPT 7d", "Claude/GPT 5h"])
         precondition(Set(rows.map(\.id)).count == 4, "SwiftUI can reuse a different Antigravity limit's reading")
         precondition(rows.map(\.percent) == [90, 20, 30, 0])
+
+        // Hiding Claude and GPT leaves the menu bar on Gemini too, and is saved.
+        precondition(panelCard(for: .antigravity)?.extraRows == UsagePanelExtraRows(name: "Claude/GPT", isShown: true))
+        viewModel.antigravityUsageData = usage ?? .placeholder
+        configurePanelActions()
+        panelModel.onToggleExtraRows()
+        card = panelCard(for: .antigravity)
+        precondition(card?.rows.map(\.label) == ["Gemini 7d"] && card?.extraRows?.isShown == false, "Hidden Antigravity limits still shown")
+        precondition(shownAntigravityUsage.usedPercent == 75, "Menu bar shows a hidden Antigravity limit")
+        precondition(UserDefaults.standard.object(forKey: "showAntigravityOtherModels") as? Bool == false, "Hidden Antigravity limits not remembered")
+        viewModel.antigravityUsageData = AntigravityUsageData(quotas: [AntigravityQuota(group: "Claude Models", window: "weekly", usedPercent: 40)])
+        card = panelCard(for: .antigravity)
+        precondition(card?.rows.map(\.percent) == [40] && card?.extraRows == nil, "Antigravity's only limit was hidden")
+        panelModel.onToggleExtraRows()
+        precondition(viewModel.showAntigravityOtherModels)
         viewModel.antigravityError = AntigravityServiceError.closedMessage
         card = panelCards().first { $0.provider == .antigravity }
         precondition(card?.actionTitle == "Open Antigravity" && card?.note != nil, "Closed Antigravity gave no way to update")

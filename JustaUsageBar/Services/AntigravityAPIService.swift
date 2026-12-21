@@ -22,6 +22,15 @@ nonisolated struct AntigravityQuota: Equatable, Codable {
     var usedPercent: Int
     var resetAt: Date?
 
+    var isGemini: Bool { group.localizedCaseInsensitiveContains("gemini") }
+
+    /// The group's name without filler, e.g. "Claude/GPT" for "Claude and GPT models".
+    var groupLabel: String {
+        group
+            .replacingOccurrences(of: " models$", with: "", options: [.regularExpression, .caseInsensitive])
+            .replacingOccurrences(of: " and ", with: "/")
+    }
+
     /// A short window label for the panel, e.g. "7d".
     var windowLabel: String {
         switch window.lowercased() {
@@ -52,6 +61,19 @@ nonisolated struct AntigravityUsageData: Equatable, Codable {
     var primary: AntigravityQuota? { quotas.max { $0.usedPercent < $1.usedPercent } }
     var usedPercent: Int { primary?.usedPercent ?? 0 }
     var statusLabel: String { primary?.statusLabel ?? "W" }
+
+    /// The limits for other companies' models, e.g. "Claude/GPT", which can be
+    /// hidden. Nil unless there's a Gemini limit to keep showing.
+    var otherModelsLabel: String? {
+        guard quotas.contains(where: \.isGemini) else { return nil }
+        return quotas.first { !$0.isGemini && !$0.group.isEmpty }?.groupLabel
+    }
+
+    /// The same reading with only the Gemini limits.
+    var withoutOtherModels: AntigravityUsageData {
+        guard otherModelsLabel != nil else { return self }
+        return AntigravityUsageData(planName: planName, quotas: quotas.filter(\.isGemini))
+    }
 
     static func timeUntil(_ date: Date?, now: Date = Date()) -> String {
         guard let date else { return "--" }

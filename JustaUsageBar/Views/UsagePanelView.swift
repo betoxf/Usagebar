@@ -32,7 +32,15 @@ struct UsagePanelCard: Identifiable {
     var actionTitle: String?
     /// The command the action runs, shown beside its button.
     var actionDetail: String?
+    /// Rows the card can hide, with a control under the rows to do it.
+    var extraRows: UsagePanelExtraRows?
     var id: DisplayProvider { provider }
+}
+
+/// Limits a card can hide, e.g. Antigravity's for Claude and GPT models.
+struct UsagePanelExtraRows: Equatable {
+    let name: String
+    let isShown: Bool
 }
 
 /// A line above the cards about every provider at once, e.g. being offline.
@@ -65,6 +73,7 @@ final class UsagePanelModel: ObservableObject {
     var onSelect: (DisplayProvider) -> Void = { _ in }
     var onReorder: ([DisplayProvider]) -> Void = { _ in }
     var onAction: (DisplayProvider) -> Void = { _ in }
+    var onToggleExtraRows: () -> Void = {}
     var onRefresh: () -> Void = {}
     var onMore: (NSView) -> Void = { _ in }
     var onUpdate: () -> Void = {}
@@ -439,6 +448,20 @@ private struct UsagePanelCardView: View {
                             .frame(width: 58, alignment: .trailing)
                     }
                 }
+            }
+
+            if let extra = card.extraRows {
+                Button { model.onToggleExtraRows() } label: {
+                    HStack(spacing: 4) {
+                        Text("\(extra.isShown ? "Hide" : "Show") \(extra.name)")
+                        Image(systemName: extra.isShown ? "chevron.up" : "chevron.down")
+                            .font(.system(size: 9, weight: .medium))
+                    }
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
             }
 
             if let message = card.message {

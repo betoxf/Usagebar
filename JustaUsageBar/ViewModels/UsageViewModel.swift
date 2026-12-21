@@ -89,6 +89,8 @@ final class UsageViewModel: ObservableObject {
     @AppStorage("showDeepSeek") var showDeepSeek: Bool = true
     @AppStorage("showQwen") var showQwen: Bool = true
     @AppStorage("showAntigravity") var showAntigravity: Bool = true
+    /// Antigravity's limits for Claude and GPT models, beside its Gemini ones.
+    @AppStorage("showAntigravityOtherModels") var showAntigravityOtherModels: Bool = true
     @AppStorage("animationInterval") var animationInterval: Double = 8.0
     @AppStorage("followActiveApp") var followActiveApp: Bool = true
     @AppStorage("autoUpdate") var autoUpdate: Bool = true

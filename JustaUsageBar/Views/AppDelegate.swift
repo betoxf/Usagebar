@@ -903,16 +903,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         case .antigravity:
             guard viewModel.hasAntigravityCredentials && viewModel.showAntigravity else { return nil }
             let antigravity = viewModel.antigravityUsageData
+            // Named from the full reading, so "Gemini" stays when the rest is hidden.
             let groups = Set(antigravity.quotas.map(\.group))
             var labelCounts: [String: Int] = [:]
-            var rows = antigravity.quotas.map { quota in
+            var rows = shownAntigravityUsage.quotas.map { quota in
                 // One group can have both a 5h and a weekly limit. SwiftUI uses the label as the row ID.
                 var label = quota.windowLabel
                 if groups.count > 1 && !quota.group.isEmpty {
-                    let group = quota.group
-                        .replacingOccurrences(of: " models$", with: "", options: [.regularExpression, .caseInsensitive])
-                        .replacingOccurrences(of: " and ", with: "/")
-                    label = "\(group) \(label)"
+                    label = "\(quota.groupLabel) \(label)"
                 }
                 labelCounts[label, default: 0] += 1
                 if let count = labelCounts[label], count > 1 { label += " \(count)" }
@@ -930,9 +928,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 provider: .antigravity, detail: antigravity.planName ?? "Google AI", rows: rows,
                 message: error,
                 note: isClosed && !antigravity.quotas.isEmpty ? "Showing the last reading." : nil,
-                actionTitle: isClosed ? "Open Antigravity" : nil
+                actionTitle: isClosed ? "Open Antigravity" : nil,
+                extraRows: antigravity.otherModelsLabel.map {
+                    UsagePanelExtraRows(name: $0, isShown: viewModel.showAntigravityOtherModels)
+                }
             )
         }
+    }
+
+    /// Antigravity's reading without the limits hidden from its card, so the
+    /// menu bar never shows a number the card doesn't.
+    private var shownAntigravityUsage: AntigravityUsageData {
+        let usage = viewModel.antigravityUsageData
+        return viewModel.showAntigravityOtherModels ? usage : usage.withoutOtherModels
     }
 
     private func configurePanelActions() {
@@ -977,6 +985,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
                 self.openAntigravity()
             case .cursor: break
             }
+        }
+        panelModel.onToggleExtraRows = { [weak self] in
+            guard let self else { return }
+            self.viewModel.showAntigravityOtherModels.toggle()
+            self.updateStatusImage()
+            self.updatePanel()
         }
         panelModel.onRefresh = { [weak self] in
             self?.panelModel.isRefreshing = true
@@ -2131,9 +2145,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             secondary = viewModel.qwenUsageData.fiveHourUsedPercent
             label = viewModel.qwenUsageData.longLabel
         case .antigravity:
-            primary = viewModel.antigravityUsageData.usedPercent
+            primary = shownAntigravityUsage.usedPercent
             secondary = nil
-            label = viewModel.antigravityUsageData.statusLabel
+            label = shownAntigravityUsage.statusLabel
         }
         return StatusRenderKey(
             provider: currentProvider, primary: primary, secondary: secondary, windowLabel: label,
@@ -2175,9 +2189,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
             return createSimpleProviderImage(
                 label: "Antigravity",
                 brandColor: brandAntigravityColor,
-                usedPercent: viewModel.antigravityUsageData.usedPercent,
+                usedPercent: shownAntigravityUsage.usedPercent,
                 glyph: .antigravity,
-                windowLabel: viewModel.antigravityUsageData.statusLabel
+                windowLabel: shownAntigravityUsage.statusLabel
             )
         }
     }

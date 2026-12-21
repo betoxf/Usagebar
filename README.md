@@ -133,7 +133,7 @@ The setup window runs these for you. You can also run them yourself, then click 
 | Kimi Code | `kimi login` | **Add Key** saves a Kimi Code API key or `kimi-auth` web token. |
 | z.ai | None | **Add Key** saves your API key, encrypted on this Mac. Usagebar also reads `Z_AI_API_KEY` or `~/.zai/config.json` with `{"apiKey": "..."}`. |
 | Qwen | None | **Sign In** opens a QwenCloud sign-in inside Usagebar. Token Plan API keys can't read their own limits, so Usagebar keeps the console session, encrypted on this Mac. |
-| Antigravity | None | Sign in to the Antigravity app. Usagebar reads your Google AI plan's limits from Antigravity while it's open, and keeps the last reading while it's closed. |
+| Antigravity | None | Sign in to the Antigravity app. Usagebar reads your Google AI plan's limits from Antigravity while it's open, and keeps the last reading while it's closed. **Hide Claude/GPT** on its card leaves only the Gemini limits. |
 | DeepSeek | None | Sign in to DeepSeek Harness, and Usagebar finds it on its own. Otherwise **Add Key** saves a DeepSeek API key, encrypted on this Mac. Usagebar also reads `DEEPSEEK_API_KEY` or `api_key` in `~/.deepseek/config.toml`. |
 
 ### If Claude shows "Session expired" or authentication fails

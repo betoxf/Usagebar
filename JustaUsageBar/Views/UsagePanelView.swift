@@ -462,24 +462,33 @@ private struct UsagePanelCardView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .frame(maxWidth: .infinity)
             }
 
+            // A short message and its note leave room for the link beside them.
+            let linkBesideMessage = card.message != nil && card.note != nil && card.actionDetail == nil
             if let message = card.message {
-                VStack(alignment: .leading, spacing: 2) {
-                    // "Not connected" has no rows and isn't an error.
-                    Text(message)
-                        .font(.system(size: 12, weight: card.note == nil ? .regular : .medium))
-                        .foregroundStyle(card.rows.isEmpty ? Color.secondary : Color(nsColor: .systemOrange))
-                        .fixedSize(horizontal: false, vertical: true)
-                    if let note = card.note {
-                        Text(note)
-                            .font(.system(size: 12))
-                            .foregroundStyle(.secondary)
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        // "Not connected" has no rows and isn't an error.
+                        Text(message)
+                            .font(.system(size: 12, weight: card.note == nil ? .regular : .medium))
+                            .foregroundStyle(card.rows.isEmpty ? Color.secondary : Color(nsColor: .systemOrange))
                             .fixedSize(horizontal: false, vertical: true)
+                        if let note = card.note {
+                            Text(note)
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    if linkBesideMessage, let actionTitle = card.actionTitle {
+                        Spacer(minLength: 0)
+                        actionLink(actionTitle)
                     }
                 }
             }
-            if let actionTitle = card.actionTitle {
+            if let actionTitle = card.actionTitle, !linkBesideMessage {
                 if let detail = card.actionDetail {
                     HStack(spacing: 8) {
                         Button(actionTitle) { model.onAction(card.provider) }
@@ -492,9 +501,7 @@ private struct UsagePanelCardView: View {
                     .padding(.top, 2)
                     .help("Runs \(detail) in Terminal. Usagebar refreshes when it finishes.")
                 } else {
-                    Button(actionTitle) { model.onAction(card.provider) }
-                        .buttonStyle(.link)
-                        .font(.system(size: 12))
+                    actionLink(actionTitle)
                 }
             }
         }
@@ -533,6 +540,12 @@ private struct UsagePanelCardView: View {
             didActivateDrag = false
         }
         .help(helpText)
+    }
+
+    private func actionLink(_ title: String) -> some View {
+        Button(title) { model.onAction(card.provider) }
+            .buttonStyle(.link)
+            .font(.system(size: 12))
     }
 
     /// Handles quick clicks, immediate press-and-drag (after 4pt vertical or 6pt total motion),

@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.17.0](https://github.com/betoxf/Usagebar/releases/tag/v1.17.0) — 2026-12-22
+
+- Add Antigravity. Usagebar shows your Google AI plan's limits, with a row for each model group and window, read from the Antigravity app on your Mac while it's open. While it's closed, the card keeps the last reading and offers **Open Antigravity**. Usagebar never reads Antigravity's Google sign-in.
+- Hide Antigravity's Claude and GPT limits with **Hide Claude/GPT** on its card. The menu bar then follows the Gemini limits only, and Usagebar remembers the choice across launches.
+- Open the panel when Usagebar was launched hidden. Clicking the menu-bar item did nothing until the app was relaunched.
+
 ## [1.16.0](https://github.com/betoxf/Usagebar/releases/tag/v1.16.0) — 2026-11-30
 
 - Reorder providers directly in the panel. Grab and drag any provider card up or down (or hold briefly to lift it) to arrange your tools in the order you want. Your custom order is saved across launches and applies to the panel cards, menu-bar rotation, and the **Display** and **Last Updates** menus, while keeping hidden or disconnected providers in their existing spots.

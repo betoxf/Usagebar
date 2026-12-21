@@ -999,6 +999,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
 
     private func statusBarClicked(isRightClick: Bool) {
+        // Launched hidden (`open -j`, a hidden login item or an automation tool),
+        // the app stays hidden and macOS shows none of its windows.
+        if NSApp.isHidden { NSApp.unhideWithoutActivation() }
+
         // With nothing to show yet, a left click opens setup; a right click
         // still opens the panel, so Quit stays in reach.
         if !viewModel.hasCredentials {

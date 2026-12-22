@@ -23,7 +23,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     private let panelModel = UsagePanelModel()
     private lazy var panel: UsagePanel = {
-        let panel = UsagePanel(rootView: UsagePanelView(model: panelModel, onGlass: UsagePanel.supportsGlass))
+        let panel = UsagePanel(rootView: UsagePanelView(model: panelModel, hasGlass: UsagePanel.supportsGlass))
         panel.onClose = { [weak self] in
             self?.panelModel.cancelReordering()
             self?.isPanelOpen = false

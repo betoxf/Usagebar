@@ -99,8 +99,10 @@ struct UsagePanelView: View {
     private static let cardSpacing: CGFloat = 6
 
     @ObservedObject var model: UsagePanelModel
-    /// The window supplies a Liquid Glass background, so the view paints none.
-    var onGlass = false
+    /// The window has Liquid Glass behind this view. It shows in dark mode; the
+    /// light panel stays solid.
+    var hasGlass = false
+    @Environment(\.colorScheme) private var colorScheme
     @State private var cardHeights: [DisplayProvider: CGFloat] = [:]
     @State private var draggingProvider: DisplayProvider?
     @State private var isCardLifted = false
@@ -176,16 +178,18 @@ struct UsagePanelView: View {
             }
             footer
         }
-        .padding(10)
+        .padding(12)
         .frame(width: 340)
         .font(.system(size: 13))
-        // Without glass: solid, like the Connections window.
+        // Solid, like the Connections window, unless the glass shows through.
         .background(onGlass ? Color.clear : Color(nsColor: .windowBackgroundColor))
         .environment(\.isOnGlass, onGlass)
         .onChange(of: model.reorderCancelCount) { _, _ in
             resetDragState()
         }
     }
+
+    private var onGlass: Bool { hasGlass && colorScheme == .dark }
 
     private func handleTap(_ provider: DisplayProvider) {
         guard !isCardLifted else { return }
@@ -304,22 +308,32 @@ struct UsagePanelView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                UsagebarMark()
-                    .frame(width: 20, height: 20)
-                Text("Usagebar").fontWeight(.semibold)
+        HStack(spacing: 11) {
+            UsagebarTile()
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Usagebar").font(.system(size: 14, weight: .semibold))
+                if !model.updatedText.isEmpty {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(model.offlineNotice == nil ? Color.primary : Color(nsColor: .systemOrange))
+                            .frame(width: 6, height: 6)
+                        Text(model.updatedText)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
-            Spacer()
-            Text(model.updatedText)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-            PanelIconButton(systemName: "arrow.clockwise", help: "Refresh", spinning: model.isRefreshing) {
-                model.onRefresh()
+            Spacer(minLength: 0)
+            HStack(spacing: 2) {
+                PanelIconButton(systemName: "arrow.clockwise", help: "Refresh", spinning: model.isRefreshing) {
+                    model.onRefresh()
+                }
+                MoreButton(model: model)
             }
         }
         .padding(.horizontal, 4)
-        .padding(.vertical, 2)
+        .padding(.top, 4)
+        .padding(.bottom, 3)
     }
 
     private func offline(_ notice: UsagePanelNotice) -> some View {
@@ -340,7 +354,7 @@ struct UsagePanelView: View {
         .padding(EdgeInsets(top: 9, leading: 12, bottom: 10, trailing: 12))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color(nsColor: .systemOrange).opacity(0.1))
         )
     }
@@ -373,7 +387,6 @@ struct UsagePanelView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            MoreButton(model: model)
             PanelTextButton(title: "Quit") { model.onQuit() }
         }
         .padding(.horizontal, 4)
@@ -400,7 +413,6 @@ private extension EnvironmentValues {
 
 private struct UsagePanelCardView: View {
     @Environment(\.isOnGlass) private var isOnGlass
-    @Environment(\.colorScheme) private var colorScheme
     let card: UsagePanelCard
     let isInMenuBar: Bool
     let isDragging: Bool
@@ -529,7 +541,7 @@ private struct UsagePanelCardView: View {
                 .overlay(cardShape.fill(cardFill))
         )
         .overlay(
-            cardShape.strokeBorder(stroke, lineWidth: isOnGlass ? 0.5 : 1)
+            cardShape.strokeBorder(stroke, lineWidth: 0.5)
         )
         .contentShape(cardShape)
         .scaleEffect(isDragging ? 1.015 : 1)
@@ -613,7 +625,7 @@ private struct UsagePanelCardView: View {
     }
 
     private var cardShape: RoundedRectangle {
-        RoundedRectangle(cornerRadius: isOnGlass ? 14 : 8, style: .continuous)
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
     }
 
     /// Hides the cards a dragged card passes over.
@@ -626,17 +638,13 @@ private struct UsagePanelCardView: View {
     /// a lighter layer that lets the glass show and keeps the text readable.
     private var cardFill: Color {
         let highlighted = isDragging || (hovering && !isAnyDragging)
-        if isOnGlass {
-            return colorScheme == .dark
-                ? Color.white.opacity(highlighted ? 0.14 : 0.08)
-                : Color.white.opacity(highlighted ? 0.6 : 0.4)
-        }
+        if isOnGlass { return Color.white.opacity(highlighted ? 0.14 : 0.08) }
         return Color.primary.opacity(highlighted ? 0.07 : 0.04)
     }
 
     private var stroke: Color {
-        if isOnGlass { return Color.white.opacity(colorScheme == .dark ? 0.16 : 0.55) }
-        return Color.primary.opacity(isDragging ? 0.16 : 0.07)
+        if isOnGlass { return Color.white.opacity(0.16) }
+        return Color.primary.opacity(isDragging ? 0.2 : 0.12)
     }
 }
 
@@ -750,6 +758,18 @@ private struct UsagebarMark: View {
     }
 }
 
+/// The mark on a white tile, like an app icon, in light and dark.
+private struct UsagebarTile: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 9, style: .continuous)
+            .fill(LinearGradient(colors: [.white, Color(white: 0.93)], startPoint: .top, endPoint: .bottom))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(.black.opacity(0.07), lineWidth: 0.5))
+            .overlay(UsagebarMark().environment(\.colorScheme, .light))
+            .frame(width: 34, height: 34)
+            .shadow(color: .black.opacity(0.18), radius: 3, y: 1.5)
+    }
+}
+
 private struct PanelIconButton: View {
     let systemName: String
     let help: String
@@ -767,9 +787,9 @@ private struct PanelIconButton: View {
                     .font(.system(size: 13, weight: .medium))
                     .rotationEffect(.degrees(spinning ? Self.angle(at: context.date) : 0))
             }
-                .frame(width: 28, height: 28)
-                .background(RoundedRectangle(cornerRadius: 6).fill(hovering ? Color.primary.opacity(0.08) : .clear))
-                .contentShape(Rectangle())
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(hovering ? Color.primary.opacity(0.08) : .clear))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -794,7 +814,7 @@ private struct PanelTextButton: View {
                 .foregroundStyle(color)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 6).fill(hovering ? Color.primary.opacity(0.08) : .clear))
+                .background(Capsule().fill(hovering ? Color.primary.opacity(0.08) : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -858,24 +878,18 @@ final class UsagePanel: NSPanel {
         let hosting = NSHostingView(rootView: rootView)
         let container = NSView()
         container.wantsLayer = true
-        container.layer?.cornerRadius = 12
+        container.layer?.cornerRadius = 22
         container.layer?.cornerCurve = .continuous
         container.layer?.masksToBounds = true
-        if #available(macOS 26, *), rootView.onGlass {
-            container.layer?.cornerRadius = 22
+        if #available(macOS 26, *), rootView.hasGlass {
             let glass = NSGlassEffectView()
             glass.cornerRadius = 22
-            // Without a tint, dark windows behind a light panel turn it gray
-            // and the text loses its contrast.
-            glass.tintColor = NSColor(name: nil) { appearance in
-                appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
-                    ? NSColor(white: 0.1, alpha: 0.45)
-                    : NSColor(white: 1, alpha: 0.55)
-            }
+            // Keeps white text readable over bright windows.
+            glass.tintColor = NSColor(white: 0.1, alpha: 0.45)
             Self.pin(glass, to: container)
         }
         // Above the glass, not inside it: glass mutes the colors of its content.
-        // Without glass the SwiftUI view paints its own solid background.
+        // In light mode the SwiftUI view paints a solid background over it.
         Self.pin(hosting, to: container)
         contentView = container
     }

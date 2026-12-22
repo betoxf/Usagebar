@@ -1,8 +1,8 @@
 # frozen_string_literal: true
 
 cask "usagebar" do
-  version "1.16.0"
-  sha256 "cca6e91e95f2881dcc0e6b413a11185fccdfafa987640da5ecba3f9cb94aa149"
+  version "1.17.0"
+  sha256 "32d804846a17ab232dfece9bd1d42757f44098db61cbfc6b699c64dbdf1bbc9d"
 
   url "https://github.com/betoxf/Usagebar/releases/download/v#{version}/Usagebar.zip"
   name "Usagebar"

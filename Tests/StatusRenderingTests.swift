@@ -258,6 +258,10 @@ extension AppDelegate {
         precondition(card?.rows.map(\.percent) == [40] && card?.extraRows == nil, "Antigravity's only limit was hidden")
         panelModel.onToggleExtraRows()
         precondition(viewModel.showAntigravityOtherModels)
+
+        panelModel.isRefreshing = true
+        panel.close()
+        precondition(!panelModel.isRefreshing, "The refresh icon keeps animating in a closed panel")
         viewModel.antigravityError = AntigravityServiceError.closedMessage
         card = panelCards().first { $0.provider == .antigravity }
         precondition(card?.actionTitle == "Open Antigravity" && card?.note != nil, "Closed Antigravity gave no way to update")

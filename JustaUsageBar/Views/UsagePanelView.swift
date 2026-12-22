@@ -782,7 +782,7 @@ private struct PanelIconButton: View {
             // The angle follows the clock instead of a repeating implicit
             // animation, which also caught the panel's layout changes and sent
             // the icon flying across the header.
-            TimelineView(.animation(paused: !spinning)) { context in
+            TimelineView(.animation(minimumInterval: 1 / 60, paused: !spinning)) { context in
                 Image(systemName: systemName)
                     .font(.system(size: 13, weight: .medium))
                     .rotationEffect(.degrees(spinning ? Self.angle(at: context.date) : 0))
@@ -853,6 +853,21 @@ extension NSColor {
     static let usagebarClaudeOrange = NSColor(red: 0.851, green: 0.467, blue: 0.341, alpha: 1)
 }
 
+/// Holds the panel's glass, which only dark mode shows. The light panel is solid,
+/// so the system needn't render glass behind it.
+private final class UsagePanelContainer: NSView {
+    var glass: NSView? { didSet { updateGlass() } }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateGlass()
+    }
+
+    private func updateGlass() {
+        glass?.isHidden = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) != .darkAqua
+    }
+}
+
 /// A borderless panel under the status item that closes on an outside click
 /// or Escape. It doesn't activate the app, like a menu.
 final class UsagePanel: NSPanel {
@@ -876,7 +891,7 @@ final class UsagePanel: NSPanel {
         collectionBehavior = [.transient, .ignoresCycle, .moveToActiveSpace, .fullScreenAuxiliary]
 
         let hosting = NSHostingView(rootView: rootView)
-        let container = NSView()
+        let container = UsagePanelContainer()
         container.wantsLayer = true
         container.layer?.cornerRadius = 22
         container.layer?.cornerCurve = .continuous
@@ -885,11 +900,11 @@ final class UsagePanel: NSPanel {
             let glass = NSGlassEffectView()
             glass.cornerRadius = 22
             // Keeps white text readable over bright windows.
-            glass.tintColor = NSColor(white: 0.1, alpha: 0.45)
+            glass.tintColor = NSColor(white: 0.1, alpha: 0.6)
             Self.pin(glass, to: container)
+            container.glass = glass
         }
         // Above the glass, not inside it: glass mutes the colors of its content.
-        // In light mode the SwiftUI view paints a solid background over it.
         Self.pin(hosting, to: container)
         contentView = container
     }

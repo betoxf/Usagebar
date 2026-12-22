@@ -9,7 +9,7 @@ Update `MARKETING_VERSION` and the monotonically increasing `CURRENT_PROJECT_VER
 ## 2. Validate locally
 
 ```bash
-./script/test_performance.sh
+make check
 USAGEBAR_BUILD_CONFIGURATION=Release USAGEBAR_DISABLE_AUTO_UPDATE=1 ./script/build_and_run.sh --verify
 make release
 ```

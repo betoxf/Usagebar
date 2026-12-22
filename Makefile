@@ -1,4 +1,4 @@
-.PHONY: build release clean
+.PHONY: build check release clean
 
 PROJECT_NAME = JustaUsageBar
 SCHEME = JustaUsageBar
@@ -14,6 +14,10 @@ build:
 		-scheme $(SCHEME) \
 		-configuration Debug \
 		build
+
+# Everything to pass before merging; pull requests have no hosted CI
+check:
+	./script/check.sh
 
 # Build release and create zip for distribution
 release:

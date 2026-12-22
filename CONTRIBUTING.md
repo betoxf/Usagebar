@@ -58,7 +58,7 @@ Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) before changing authentication
 
 Every pull request should include evidence matching its blast radius:
 
-- Build the `JustaUsageBar` scheme.
+- Run `make check` on a Mac before merging. It builds the app, verifies the install and update safeguards, and runs the regression tests. No hosted CI runs on pull requests.
 - Launch the freshly built app for runtime changes.
 - Check light and dark menu-bar appearances for UI changes.
 - Verify Claude-only, Codex-only, and dual-provider states when provider display logic changes.

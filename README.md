@@ -5,7 +5,6 @@
   <p>A free, private, native Mac app that shows your 5-hour window, weekly cap, and when each one resets, without opening a browser.</p>
 
   <p>
-    <a href="https://github.com/betoxf/Usagebar/actions/workflows/ci.yml"><img src="https://github.com/betoxf/Usagebar/actions/workflows/ci.yml/badge.svg?branch=main" alt="Build"></a>
     <a href="https://github.com/betoxf/Usagebar/releases/latest"><img src="https://img.shields.io/github/v/release/betoxf/Usagebar?display_name=tag&sort=semver" alt="Latest release"></a>
     <img src="https://img.shields.io/badge/macOS-14%2B-111827" alt="macOS 14 or newer">
     <img src="https://img.shields.io/badge/Swift-5-F05138" alt="Swift 5">
@@ -288,7 +287,7 @@ assets/brand/        approved logo and standalone icon masters
 Casks/               Homebrew cask definitions
 docs/                architecture, brand, and release documentation
 script/              local build and run entrypoint
-.github/              CI, issue forms, and pull request guidance
+.github/              Release workflow, issue forms, and pull request guidance
 ```
 
 ## Project documentation

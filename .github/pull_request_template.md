@@ -8,7 +8,7 @@
 
 ## Validation
 
-- [ ] `JustaUsageBar` scheme builds locally
+- [ ] `make check` passes on a Mac
 - [ ] Fresh app bundle launched
 - [ ] Relevant provider states checked
 - [ ] Light and dark appearance checked for UI changes

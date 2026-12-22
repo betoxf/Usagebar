@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.18.0](https://github.com/betoxf/Usagebar/releases/tag/v1.18.0) — 2026-12-22
+
+- Give the panel a new look. In dark mode on macOS 26 and later it's Liquid Glass; the light panel stays solid. Cards are rounder, and the header shows the app's icon with the last update under the name, with **Refresh** and **⋯** side by side.
+- Stop using CPU after the panel is closed during a refresh. The refresh icon kept animating out of sight, at about 12% of a core, until the panel was opened again.
+
 ## [1.17.0](https://github.com/betoxf/Usagebar/releases/tag/v1.17.0) — 2026-12-22
 
 - Add Antigravity. Usagebar shows your Google AI plan's limits, with a row for each model group and window, read from the Antigravity app on your Mac while it's open. While it's closed, the card keeps the last reading and offers **Open Antigravity**. Usagebar never reads Antigravity's Google sign-in.

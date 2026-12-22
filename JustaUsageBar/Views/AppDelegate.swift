@@ -23,9 +23,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
     }
     private let panelModel = UsagePanelModel()
     private lazy var panel: UsagePanel = {
-        let panel = UsagePanel(rootView: UsagePanelView(model: panelModel))
+        let panel = UsagePanel(rootView: UsagePanelView(model: panelModel, hasGlass: UsagePanel.supportsGlass))
         panel.onClose = { [weak self] in
             self?.panelModel.cancelReordering()
+            // A closed panel gets no more updates, so a refresh that ends later
+            // would leave its icon animating out of sight.
+            self?.panelModel.isRefreshing = false
             self?.isPanelOpen = false
         }
         return panel

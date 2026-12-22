@@ -99,6 +99,10 @@ struct UsagePanelView: View {
     private static let cardSpacing: CGFloat = 6
 
     @ObservedObject var model: UsagePanelModel
+    /// The window has Liquid Glass behind this view. It shows in dark mode; the
+    /// light panel stays solid.
+    var hasGlass = false
+    @Environment(\.colorScheme) private var colorScheme
     @State private var cardHeights: [DisplayProvider: CGFloat] = [:]
     @State private var draggingProvider: DisplayProvider?
     @State private var isCardLifted = false
@@ -174,15 +178,18 @@ struct UsagePanelView: View {
             }
             footer
         }
-        .padding(10)
+        .padding(12)
         .frame(width: 340)
         .font(.system(size: 13))
-        // Solid, like the Connections window, instead of the blurred desktop.
-        .background(Color(nsColor: .windowBackgroundColor))
+        // Solid, like the Connections window, unless the glass shows through.
+        .background(onGlass ? Color.clear : Color(nsColor: .windowBackgroundColor))
+        .environment(\.isOnGlass, onGlass)
         .onChange(of: model.reorderCancelCount) { _, _ in
             resetDragState()
         }
     }
+
+    private var onGlass: Bool { hasGlass && colorScheme == .dark }
 
     private func handleTap(_ provider: DisplayProvider) {
         guard !isCardLifted else { return }
@@ -301,22 +308,32 @@ struct UsagePanelView: View {
     }
 
     private var header: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                UsagebarMark()
-                    .frame(width: 20, height: 20)
-                Text("Usagebar").fontWeight(.semibold)
+        HStack(spacing: 11) {
+            UsagebarTile()
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Usagebar").font(.system(size: 14, weight: .semibold))
+                if !model.updatedText.isEmpty {
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(model.offlineNotice == nil ? Color.primary : Color(nsColor: .systemOrange))
+                            .frame(width: 6, height: 6)
+                        Text(model.updatedText)
+                            .font(.system(size: 12))
+                            .foregroundStyle(.secondary)
+                    }
+                }
             }
-            Spacer()
-            Text(model.updatedText)
-                .font(.system(size: 12))
-                .foregroundStyle(.secondary)
-            PanelIconButton(systemName: "arrow.clockwise", help: "Refresh", spinning: model.isRefreshing) {
-                model.onRefresh()
+            Spacer(minLength: 0)
+            HStack(spacing: 2) {
+                PanelIconButton(systemName: "arrow.clockwise", help: "Refresh", spinning: model.isRefreshing) {
+                    model.onRefresh()
+                }
+                MoreButton(model: model)
             }
         }
         .padding(.horizontal, 4)
-        .padding(.vertical, 2)
+        .padding(.top, 4)
+        .padding(.bottom, 3)
     }
 
     private func offline(_ notice: UsagePanelNotice) -> some View {
@@ -337,7 +354,7 @@ struct UsagePanelView: View {
         .padding(EdgeInsets(top: 9, leading: 12, bottom: 10, trailing: 12))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color(nsColor: .systemOrange).opacity(0.1))
         )
     }
@@ -370,7 +387,6 @@ struct UsagePanelView: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
-            MoreButton(model: model)
             PanelTextButton(title: "Quit") { model.onQuit() }
         }
         .padding(.horizontal, 4)
@@ -384,7 +400,19 @@ struct UsagePanelView: View {
     }
 }
 
+private struct IsOnGlassKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private extension EnvironmentValues {
+    var isOnGlass: Bool {
+        get { self[IsOnGlassKey.self] }
+        set { self[IsOnGlassKey.self] = newValue }
+    }
+}
+
 private struct UsagePanelCardView: View {
+    @Environment(\.isOnGlass) private var isOnGlass
     let card: UsagePanelCard
     let isInMenuBar: Bool
     let isDragging: Bool
@@ -508,18 +536,14 @@ private struct UsagePanelCardView: View {
         .padding(EdgeInsets(top: 10, leading: 12, bottom: 11, trailing: 12))
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color(nsColor: .windowBackgroundColor).opacity(opaqueBacking ? 1 : 0))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 8, style: .continuous)
-                        .fill(cardFill)
-                )
+            cardShape
+                .fill(backing)
+                .overlay(cardShape.fill(cardFill))
         )
         .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(stroke, lineWidth: 1)
+            cardShape.strokeBorder(stroke, lineWidth: 0.5)
         )
-        .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .contentShape(cardShape)
         .scaleEffect(isDragging ? 1.015 : 1)
         .shadow(color: Color.black.opacity(isDragging ? 0.18 : 0), radius: isDragging ? 10 : 0, y: isDragging ? 4 : 0)
         .onHover { hovering = $0 }
@@ -600,14 +624,27 @@ private struct UsagePanelCardView: View {
         card.provider == .claude ? Color(nsColor: .usagebarClaudeOrange) : .primary
     }
 
-    /// The same tint and border as the rows of the Connections window.
+    private var cardShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
+    }
+
+    /// Hides the cards a dragged card passes over.
+    private var backing: AnyShapeStyle {
+        guard opaqueBacking else { return AnyShapeStyle(Color.clear) }
+        return isOnGlass ? AnyShapeStyle(.regularMaterial) : AnyShapeStyle(Color(nsColor: .windowBackgroundColor))
+    }
+
+    /// The same tint and border as the rows of the Connections window. On glass,
+    /// a lighter layer that lets the glass show and keeps the text readable.
     private var cardFill: Color {
         let highlighted = isDragging || (hovering && !isAnyDragging)
+        if isOnGlass { return Color.white.opacity(highlighted ? 0.14 : 0.08) }
         return Color.primary.opacity(highlighted ? 0.07 : 0.04)
     }
 
     private var stroke: Color {
-        Color.primary.opacity(isDragging ? 0.16 : 0.07)
+        if isOnGlass { return Color.white.opacity(0.16) }
+        return Color.primary.opacity(isDragging ? 0.2 : 0.12)
     }
 }
 
@@ -721,6 +758,18 @@ private struct UsagebarMark: View {
     }
 }
 
+/// The mark on a white tile, like an app icon, in light and dark.
+private struct UsagebarTile: View {
+    var body: some View {
+        RoundedRectangle(cornerRadius: 9, style: .continuous)
+            .fill(LinearGradient(colors: [.white, Color(white: 0.93)], startPoint: .top, endPoint: .bottom))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(.black.opacity(0.07), lineWidth: 0.5))
+            .overlay(UsagebarMark().environment(\.colorScheme, .light))
+            .frame(width: 34, height: 34)
+            .shadow(color: .black.opacity(0.18), radius: 3, y: 1.5)
+    }
+}
+
 private struct PanelIconButton: View {
     let systemName: String
     let help: String
@@ -733,14 +782,14 @@ private struct PanelIconButton: View {
             // The angle follows the clock instead of a repeating implicit
             // animation, which also caught the panel's layout changes and sent
             // the icon flying across the header.
-            TimelineView(.animation(paused: !spinning)) { context in
+            TimelineView(.animation(minimumInterval: 1 / 60, paused: !spinning)) { context in
                 Image(systemName: systemName)
                     .font(.system(size: 13, weight: .medium))
                     .rotationEffect(.degrees(spinning ? Self.angle(at: context.date) : 0))
             }
-                .frame(width: 28, height: 28)
-                .background(RoundedRectangle(cornerRadius: 6).fill(hovering ? Color.primary.opacity(0.08) : .clear))
-                .contentShape(Rectangle())
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(hovering ? Color.primary.opacity(0.08) : .clear))
+                .contentShape(Circle())
         }
         .buttonStyle(.plain)
         .onHover { hovering = $0 }
@@ -765,7 +814,7 @@ private struct PanelTextButton: View {
                 .foregroundStyle(color)
                 .padding(.horizontal, 10)
                 .padding(.vertical, 4)
-                .background(RoundedRectangle(cornerRadius: 6).fill(hovering ? Color.primary.opacity(0.08) : .clear))
+                .background(Capsule().fill(hovering ? Color.primary.opacity(0.08) : .clear))
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -804,6 +853,21 @@ extension NSColor {
     static let usagebarClaudeOrange = NSColor(red: 0.851, green: 0.467, blue: 0.341, alpha: 1)
 }
 
+/// Holds the panel's glass, which only dark mode shows. The light panel is solid,
+/// so the system needn't render glass behind it.
+private final class UsagePanelContainer: NSView {
+    var glass: NSView? { didSet { updateGlass() } }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateGlass()
+    }
+
+    private func updateGlass() {
+        glass?.isHidden = effectiveAppearance.bestMatch(from: [.aqua, .darkAqua]) != .darkAqua
+    }
+}
+
 /// A borderless panel under the status item that closes on an outside click
 /// or Escape. It doesn't activate the app, like a menu.
 final class UsagePanel: NSPanel {
@@ -826,23 +890,39 @@ final class UsagePanel: NSPanel {
         isReleasedWhenClosed = false
         collectionBehavior = [.transient, .ignoresCycle, .moveToActiveSpace, .fullScreenAuxiliary]
 
-        let container = NSView()
+        let hosting = NSHostingView(rootView: rootView)
+        let container = UsagePanelContainer()
         container.wantsLayer = true
-        container.layer?.cornerRadius = 12
+        container.layer?.cornerRadius = 22
         container.layer?.cornerCurve = .continuous
         container.layer?.masksToBounds = true
-
-        // The SwiftUI view paints its own solid background.
-        let hosting = NSHostingView(rootView: rootView)
-        hosting.translatesAutoresizingMaskIntoConstraints = false
-        container.addSubview(hosting)
-        NSLayoutConstraint.activate([
-            hosting.leadingAnchor.constraint(equalTo: container.leadingAnchor),
-            hosting.trailingAnchor.constraint(equalTo: container.trailingAnchor),
-            hosting.topAnchor.constraint(equalTo: container.topAnchor),
-            hosting.bottomAnchor.constraint(equalTo: container.bottomAnchor)
-        ])
+        if #available(macOS 26, *), rootView.hasGlass {
+            let glass = NSGlassEffectView()
+            glass.cornerRadius = 22
+            // Keeps white text readable over bright windows.
+            glass.tintColor = NSColor(white: 0.1, alpha: 0.6)
+            Self.pin(glass, to: container)
+            container.glass = glass
+        }
+        // Above the glass, not inside it: glass mutes the colors of its content.
+        Self.pin(hosting, to: container)
         contentView = container
+    }
+
+    /// Liquid Glass needs macOS 26; older systems keep the solid panel.
+    static var supportsGlass: Bool {
+        if #available(macOS 26, *) { true } else { false }
+    }
+
+    private static func pin(_ view: NSView, to container: NSView) {
+        view.translatesAutoresizingMaskIntoConstraints = false
+        container.addSubview(view)
+        NSLayoutConstraint.activate([
+            view.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            view.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            view.topAnchor.constraint(equalTo: container.topAnchor),
+            view.bottomAnchor.constraint(equalTo: container.bottomAnchor)
+        ])
     }
 
     override var canBecomeKey: Bool { true }

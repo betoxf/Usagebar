@@ -259,7 +259,7 @@ final class AntigravityAPIService {
         for group in groups {
             let groupName = (group["displayName"] as? String) ?? ""
             for bucket in group["buckets"] as? [[String: Any]] ?? [] {
-                let resetAt = (bucket["resetTime"] as? String).flatMap(parseDate)
+                let resetAt = (bucket["resetTime"] as? String).flatMap(ISO8601Timestamp.date(from:))
                 let fraction = (bucket["remainingFraction"] as? NSNumber)?.doubleValue
                 guard fraction != nil || resetAt != nil else { continue }
                 let remaining = min(max(fraction ?? 0, 0), 1)
@@ -286,13 +286,5 @@ final class AntigravityAPIService {
         if id.contains("plus") { return "Google AI Plus" }
         if id.contains("free") { return "Free" }
         return nil
-    }
-
-    nonisolated private static func parseDate(_ text: String) -> Date? {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = formatter.date(from: text) { return date }
-        formatter.formatOptions = [.withInternetDateTime]
-        return formatter.date(from: text)
     }
 }
